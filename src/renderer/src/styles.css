@@ -240,3 +240,14 @@ button, input, textarea { font: inherit; }
 .community-card small, .community-action { white-space: normal; }
 .ant-list-item-action { display: flex; flex-wrap: wrap; gap: 8px; }
 .extension-toolbar, .recycle-toolbar, .kernel-toolbar { flex-wrap: wrap; gap: 12px; }
+
+.proxy-library-profile-list {
+  display: grid;
+  gap: 8px;
+  max-height: 52vh;
+  overflow: auto;
+}
+
+.proxy-library-profile-list .ant-tag {
+  margin-inline-start: 8px;
+}

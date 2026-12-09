@@ -2,7 +2,7 @@ import { t } from '../shared/i18n'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { lstat, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { ProfileDraft } from '../shared/types'
+import type { ProfileDraft, ProfileProxySelection } from '../shared/types'
 import type { KernelManager } from './kernel-manager'
 import { listBundledBrowsers, locateBrowser, locateBundledBrowser, normalizeBrowserSelection } from './browser-locator'
 import { mergeKernelCatalog } from './kernel-catalog'
@@ -18,7 +18,7 @@ import type { ExtensionStore } from './extension-store'
 import type { CookieManager } from './cookie-manager'
 import { parseCookieFile, serializeCookieFile } from './cookie-file'
 import { parseBatchProfileCsv, serializeBatchProfileTemplate } from './profile-batch-csv'
-import { proxyForTest, publicProfile, sameProxyIdentity } from './profile-secrets'
+import { proxyForTest, publicProfile } from './profile-secrets'
 import type { ProfileBackupManager } from './profile-backup'
 import type { AppSessionTracker } from './app-session'
 import type { UpdateManager } from './update-manager'
@@ -53,8 +53,8 @@ interface IpcDependencies {
 export function registerIpc({ profiles, settings, launcher, kernels, extensions, cookies, logger, backups, workspaceMigration, appSession, updater, licensing, automation, scheduler, mcp, announcements }: IpcDependencies): void {
   ipcMain.handle('profiles:list', () => profiles.list().map(publicProfile))
   ipcMain.handle('profiles:storage-health', () => profiles.storageHealth())
-  ipcMain.handle('profiles:create', async (_event, draft: ProfileDraft) => publicProfile(await profiles.create(draft)))
-  ipcMain.handle('profiles:update', async (_event, id: string, draft: ProfileDraft) => publicProfile(await profiles.update(id, draft)))
+  ipcMain.handle('profiles:create', async (_event, draft: ProfileDraft, selection?: ProfileProxySelection) => publicProfile(await profiles.create(draft, selection)))
+  ipcMain.handle('profiles:update', async (_event, id: string, draft: ProfileDraft, selection?: ProfileProxySelection) => publicProfile(await profiles.update(id, draft, selection)))
   ipcMain.handle('profiles:duplicate', async (_event, id: string) => publicProfile(await profiles.duplicate(id)))
   ipcMain.handle('profiles:export-config', async (_event, id: string) => {
     const profile = profiles.get(id)
@@ -255,11 +255,9 @@ export function registerIpc({ profiles, settings, launcher, kernels, extensions,
   ipcMain.handle('profiles:test-proxy', async (_event, id: string) => {
     const testedProfile = profiles.get(id)
     const result = await testProxy(testedProfile.proxy)
-    const current = profiles.get(id)
-    if (!sameProxyIdentity(testedProfile.proxy, current.proxy) || testedProfile.proxy.password !== current.proxy.password) {
-      throw new Error('检测期间代理配置已变更，本次结果未保存')
-    }
-    const profile = await profiles.setProxyCheck(id, { ...result, checkedAt: new Date().toISOString() })
+    const profile = await profiles.setProxyCheck(
+      id, { ...result, checkedAt: new Date().toISOString() }, undefined, testedProfile.proxy
+    )
     return publicProfile(profile)
   })
   ipcMain.handle('profiles:diagnose', (_event, id: string) => launcher.diagnose(id))
@@ -362,6 +360,17 @@ export function registerIpc({ profiles, settings, launcher, kernels, extensions,
     if (status.state !== 'available' || !status.announcement?.action) throw new Error('当前公告没有可打开的链接')
     await shell.openExternal(status.announcement.action.url)
   })
+  ipcMain.handle('proxy-library:list', () => profiles.listProxyLibrary())
+  ipcMain.handle('proxy-library:save', async (_event, input, id) => (await profiles.saveLibraryProxy(input, id)).map(publicProfile))
+  ipcMain.handle('proxy-library:import', (_event, text, group) => profiles.importLibraryProxies(text, group))
+  ipcMain.handle('proxy-library:collect', async (_event, refs, bind) => {
+    const result = await profiles.collectExistingProxies(refs, bind)
+    return { profiles: result.profiles.map(publicProfile), proxyIds: result.proxyIds, view: profiles.listProxyLibrary() }
+  })
+  ipcMain.handle('proxy-library:bind', async (_event, assignments) => (await profiles.bindLibraryProxies(assignments)).map(publicProfile))
+  ipcMain.handle('proxy-library:remove', (_event, id) => profiles.removeLibraryProxy(id))
+  ipcMain.handle('proxy-library:test', (_event, ids) => profiles.testLibraryProxies(ids, testProxy))
+  ipcMain.handle('proxy-library:probe', (_event, id) => profiles.probeLibraryProxy(id, testProxy))
   ipcMain.handle('proxy:test', (_event, config, profileId?: string) => {
     const validated = validateProxyConfig(config)
     const profile = profileId ? profiles.get(profileId) : undefined

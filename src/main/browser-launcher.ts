@@ -151,7 +151,7 @@ export class BrowserLauncher {
     const operation = (async () => {
       const closing = this.closeOperations.get(id)
       if (closing) await closing.catch(() => undefined)
-      return this.withLaunchSlot(() => this.launchProfile(id, options))
+      return this.profiles.withProfileDataOperation(id, () => this.withLaunchSlot(() => this.launchProfile(id, options)))
     })()
     this.launchOperations.set(id, operation)
     try {

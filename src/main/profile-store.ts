@@ -2,21 +2,27 @@ import { suffixedProfileName } from '../shared/profile-name'
 import { randomUUID } from 'node:crypto'
 import { copyFile, lstat, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import type { BrowserProfile, DeletedProfileSummary, ProfileBatchClassification, ProfileDraft, ProfileStoreHealth, ProxyCheckSummary, WebRtcPolicy } from '../shared/types'
+import type { BrowserProfile, DeletedProfileSummary, ProfileBatchClassification, ProfileDraft, ProfileStoreHealth, ProfileProxySelection, ProxyCheckSummary, ProxyConfig, ProxyLibraryEntry, ProxyLibraryInput, ProxyLibraryProfile, ProxyLibraryView, ProxyTestResult, WebRtcPolicy } from '../shared/types'
 import { defaultProfileWindow, seedFromId } from '../shared/defaults'
 import { refreshSeededGpuIdentity } from '../shared/hardware-profiles'
 import { validateProfileDraft } from '../shared/validation'
 import { identitySecretCodec, type SecretCodec } from './secret-codec'
 import { privateProxyConfig, sameProxyIdentity } from './profile-secrets'
 import { safePathSize } from './profile-data'
+import { libraryInput, parseProxyLines, proxyLabel, sameProxy, type SavedProxy } from './proxy-library'
 
 interface StoreFile {
   schemaVersion: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11
   nextSerialNumber?: number
   profiles: BrowserProfile[]
+  proxyLibrary?: {
+    entries: SavedProxy[]
+    bindings: [profileId: string, proxyId: string][]
+  }
 }
 
 interface LoadedStore {
+  proxyLibrary: Map<string, SavedProxy>
   profiles: BrowserProfile[]
   nextSerialNumber: number
 }
@@ -93,6 +99,9 @@ export class ProfileStore {
   readonly previousBackupPath: string
   private profiles = new Map<string, BrowserProfile>()
   private nextSerialNumber = 1
+  private proxyLibrary = new Map<string, SavedProxy>()
+  private mutations: Promise<unknown> = Promise.resolve()
+  private readonly dataOperations = new Set<string>()
   private writeQueue: Promise<void> = Promise.resolve()
   private health: ProfileStoreHealth = { recoveredFromBackup: false, backupHealthy: true }
   private preservePreviousBackupOnce = false
@@ -149,6 +158,7 @@ export class ProfileStore {
     }
 
     this.profiles.clear()
+    this.proxyLibrary = loaded?.proxyLibrary ?? new Map()
     this.nextSerialNumber = loaded?.nextSerialNumber ?? 1
     for (const profile of loaded?.profiles ?? []) {
       this.profiles.set(profile.id, profile)
@@ -212,6 +222,7 @@ export class ProfileStore {
         ...stored,
         ...draft,
         proxy: privateProxyConfig(draft.proxy),
+        proxyLibraryId: undefined,
         id: stored.id,
         serialNumber: validProfileSerial(stored.serialNumber) ? stored.serialNumber : 0,
         createdAt: stored.createdAt,
@@ -245,7 +256,33 @@ export class ProfileStore {
     const storedNext = validProfileSerial(data.nextSerialNumber) ? data.nextSerialNumber : 1
     const nextSerialNumber = Math.max(storedNext, highestSerial + 1)
     if (nextSerialNumber > MAX_PROFILE_SERIAL) throw new Error('环境编号空间已用尽')
-    return { profiles: result, nextSerialNumber }
+    const proxyLibrary = new Map<string, SavedProxy>()
+    if (data.proxyLibrary !== undefined) {
+      const { entries, bindings } = data.proxyLibrary
+      if (!Array.isArray(entries) || !Array.isArray(bindings)) throw new Error('代理库结构无效')
+      for (const entry of entries) {
+        if (!entry || typeof entry.id !== 'string' || !/^[a-f\d-]{36}$/i.test(entry.id) || proxyLibrary.has(entry.id)) {
+          throw new Error('代理库包含无效或重复 ID')
+        }
+        const input = libraryInput({
+          ...entry,
+          proxy: { ...entry.proxy, password: this.secrets.decode(entry.proxy.password), passwordStored: false }
+        })
+        proxyLibrary.set(entry.id, { id: entry.id, ...input, check: safeProxyCheck(entry.check) })
+      }
+      const profilesById = new Map(result.map(profile => [profile.id, profile]))
+      for (const binding of bindings) {
+        if (!Array.isArray(binding) || binding.length !== 2) throw new Error('代理绑定无效')
+        const [profileId, proxyId] = binding
+        const profile = profilesById.get(profileId)
+        const entry = proxyLibrary.get(proxyId)
+        if (!profile || !entry || profile.proxyLibraryId || !sameProxy(profile.proxy, entry.proxy)) {
+          throw new Error('环境与代理库的绑定不完整，请恢复备份')
+        }
+        profile.proxyLibraryId = proxyId
+      }
+    }
+    return { profiles: result, nextSerialNumber, proxyLibrary }
   }
 
   list(): BrowserProfile[] {
@@ -258,76 +295,115 @@ export class ProfileStore {
     return profile
   }
 
-  async create(input: ProfileDraft): Promise<BrowserProfile> {
-    return (await this.createMany([input]))[0]
+  /** Reserve synchronously, including while an operation waits for a launch slot. */
+  async withProfileDataOperation<T>(id: string, action: () => Promise<T>): Promise<T> {
+    return this.withProfileDataOperations([id], action)
+  }
+
+  async withProfileDataOperations<T>(ids: string[], action: () => Promise<T>): Promise<T> {
+    for (const id of ids) {
+      this.get(id)
+      if (this.dataOperations.has(id)) throw new Error('该环境正在执行启动、配置或数据操作，请稍后重试')
+    }
+    for (const id of ids) this.dataOperations.add(id)
+    try {
+      await this.mutations
+      return await action()
+    } finally {
+      for (const id of ids) this.dataOperations.delete(id)
+    }
+  }
+
+  private mutate<T>(action: () => Promise<T>, rollback = true): Promise<T> {
+    const operation = this.mutations.then(async () => {
+      const previous = new Map(this.profiles)
+      const previousLibrary = new Map(this.proxyLibrary)
+      const previousSerial = this.nextSerialNumber
+      try { return await action() }
+      catch (error) {
+        if (rollback) {
+          this.profiles = previous
+          this.proxyLibrary = previousLibrary
+          this.nextSerialNumber = previousSerial
+        }
+        throw error
+      }
+    })
+    this.mutations = operation.catch(() => undefined)
+    return operation
+  }
+
+  async create(input: ProfileDraft, selection?: ProfileProxySelection): Promise<BrowserProfile> {
+    return (await this.createDrafts([input], selection))[0]
   }
 
   async createMany(inputs: ProfileDraft[]): Promise<BrowserProfile[]> {
-    if (!Array.isArray(inputs) || inputs.length === 0) throw new Error('没有可创建的浏览器环境')
-    if (inputs.length > 500) throw new Error('单次最多创建 500 个浏览器环境')
-    const drafts = inputs.map(validateProfileDraft)
-    if (this.nextSerialNumber + drafts.length - 1 > MAX_PROFILE_SERIAL) throw new Error('环境编号空间已用尽')
-    const firstSerialNumber = this.nextSerialNumber
-    this.nextSerialNumber += drafts.length
-    const now = new Date().toISOString()
-    const created = drafts.map((draft, index) => {
-      const id = randomUUID()
-      return {
-        ...draft,
-        id,
-        serialNumber: firstSerialNumber + index,
-        proxy: privateProxyConfig(draft.proxy),
-        fingerprint: {
-          ...draft.fingerprint,
-          seed: Number.isInteger(draft.fingerprint.seed) ? draft.fingerprint.seed : seedFromId(id)
-        },
-        createdAt: now,
-        updatedAt: now,
-        favorite: false,
-        status: 'closed' as const
-      }
-    })
-
-    try {
-      await Promise.all(created.map((profile) => this.ensureProfileDirectories(profile.id)))
-      for (const profile of created) this.profiles.set(profile.id, profile)
-      await this.persist()
-      return created
-    } catch (error) {
-      for (const profile of created) this.profiles.delete(profile.id)
-      await Promise.allSettled(created.map((profile) => rm(join(this.vaultPath, 'profiles', profile.id), { recursive: true, force: true })))
-      throw error
-    }
+    return this.createDrafts(inputs)
   }
 
-  async update(id: string, input: ProfileDraft): Promise<BrowserProfile> {
-    const current = this.get(id)
-    if (current.status !== 'closed' && current.status !== 'error') {
-      throw new Error('请先关闭浏览器环境再修改配置')
-    }
-    const draft = validateProfileDraft(input)
-    const keepStoredPassword = draft.proxy.protocol !== 'direct'
-      && !draft.proxy.password
-      && draft.proxy.passwordStored
-      && sameProxyIdentity(draft.proxy, current.proxy)
-    const profile: BrowserProfile = {
-      ...current,
-      ...draft,
-      proxy: privateProxyConfig({
-        ...draft.proxy,
-        password: draft.proxy.protocol === 'direct' ? '' : keepStoredPassword ? current.proxy.password : draft.proxy.password
-      }),
-      id,
-      createdAt: current.createdAt,
-      updatedAt: new Date().toISOString(),
-      status: current.status
-    }
-    if (!sameProxyIdentity(profile.proxy, current.proxy) || profile.proxy.password !== current.proxy.password) {
-      delete profile.proxyCheck
-    }
-    this.profiles.set(id, profile)
-    await this.persist()
-    return profile
+  private async createDrafts(inputs: ProfileDraft[], selection?: ProfileProxySelection): Promise<BrowserProfile[]> {
+    return this.mutate(async () => {
+      if (!Array.isArray(inputs) || inputs.length === 0) throw new Error('没有可创建的浏览器环境')
+      if (inputs.length > 500) throw new Error('单次最多创建 500 个浏览器环境')
+      const drafts = inputs.map(validateProfileDraft)
+      if (this.nextSerialNumber + drafts.length - 1 > MAX_PROFILE_SERIAL) throw new Error('环境编号空间已用尽')
+      const firstSerialNumber = this.nextSerialNumber
+      this.nextSerialNumber += drafts.length
+      const now = new Date().toISOString()
+      const created = drafts.map((draft, index) => {
+        const id = randomUUID()
+        return {
+          ...draft,
+          id,
+          serialNumber: firstSerialNumber + index,
+          ...this.resolveProfileProxy(draft.proxy, selection),
+          fingerprint: {
+            ...draft.fingerprint,
+            seed: Number.isInteger(draft.fingerprint.seed) ? draft.fingerprint.seed : seedFromId(id)
+          },
+          createdAt: now,
+          updatedAt: now,
+          favorite: false,
+          status: 'closed' as const
+        }
+      })
+
+      try {
+        await Promise.all(created.map((profile) => this.ensureProfileDirectories(profile.id)))
+        for (const profile of created) this.profiles.set(profile.id, profile)
+        await this.persist()
+        return created
+      } catch (error) {
+        for (const profile of created) this.profiles.delete(profile.id)
+        await Promise.allSettled(created.map((profile) => rm(join(this.vaultPath, 'profiles', profile.id), { recursive: true, force: true })))
+        throw error
+      }
+    })
+  }
+
+  async update(id: string, input: ProfileDraft, selection?: ProfileProxySelection): Promise<BrowserProfile> {
+    return this.withProfileDataOperation(id, () => this.mutate(async () => {
+      const current = this.get(id)
+      if (current.status !== 'closed' && current.status !== 'error') {
+        throw new Error('请先关闭浏览器环境再修改配置')
+      }
+      const draft = validateProfileDraft(input)
+      const profile: BrowserProfile = {
+        ...current,
+        ...draft,
+        ...this.resolveProfileProxy(draft.proxy, selection, current),
+        id,
+        createdAt: current.createdAt,
+        updatedAt: new Date().toISOString(),
+        status: current.status
+      }
+      if (!sameProxy(profile.proxy, current.proxy)) {
+        delete profile.proxyCheck
+      }
+      this.profiles.set(id, profile)
+      await this.persist()
+      return profile
+    }))
   }
 
   async duplicate(id: string): Promise<BrowserProfile> {
@@ -345,40 +421,254 @@ export class ProfileStore {
       window: { ...source.window },
       proxy: { ...source.proxy },
       fingerprint: refreshSeededGpuIdentity({ ...source.fingerprint, seed })
-    })
+    }, source.proxyLibraryId ? { mode: 'library', id: source.proxyLibraryId } : undefined)
   }
 
   async classifyMany(idsInput: string[], patch: ProfileBatchClassification): Promise<BrowserProfile[]> {
-    if (!Array.isArray(idsInput) || !patch || typeof patch !== 'object') throw new Error('批量修改参数无效')
-    const ids = [...new Set(idsInput)]
-    if (!ids.length) throw new Error('没有选择浏览器环境')
-    if (ids.length > 500) throw new Error('单次最多修改 500 个浏览器环境')
-    if (patch.group === undefined && !patch.addTags?.length) throw new Error('请填写分组或要追加的标签')
-    if (patch.group !== undefined && typeof patch.group !== 'string') throw new Error('环境分组格式无效')
-    if (patch.addTags !== undefined && (!Array.isArray(patch.addTags) || !patch.addTags.every((tag) => typeof tag === 'string'))) {
-      throw new Error('环境标签格式无效')
-    }
-    const now = new Date().toISOString()
-    const nextProfiles = ids.map((id) => {
-      const current = this.get(id)
-      const validated = validateProfileDraft({
-        name: current.name,
-        note: current.note,
-        group: patch.group === undefined ? current.group : patch.group,
-        tags: [...current.tags, ...(patch.addTags ?? [])],
-        extensionIds: current.extensionIds,
-        color: current.color,
-        startUrls: current.startUrls,
-        kernelVersion: current.kernelVersion,
-        window: current.window,
-        proxy: current.proxy,
-        fingerprint: current.fingerprint
+    return this.mutate(async () => {
+      if (!Array.isArray(idsInput) || !patch || typeof patch !== 'object') throw new Error('批量修改参数无效')
+      const ids = [...new Set(idsInput)]
+      if (!ids.length) throw new Error('没有选择浏览器环境')
+      if (ids.length > 500) throw new Error('单次最多修改 500 个浏览器环境')
+      if (patch.group === undefined && !patch.addTags?.length) throw new Error('请填写分组或要追加的标签')
+      if (patch.group !== undefined && typeof patch.group !== 'string') throw new Error('环境分组格式无效')
+      if (patch.addTags !== undefined && (!Array.isArray(patch.addTags) || !patch.addTags.every((tag) => typeof tag === 'string'))) {
+        throw new Error('环境标签格式无效')
+      }
+      const now = new Date().toISOString()
+      const nextProfiles = ids.map((id) => {
+        const current = this.get(id)
+        const validated = validateProfileDraft({
+          name: current.name,
+          note: current.note,
+          group: patch.group === undefined ? current.group : patch.group,
+          tags: [...current.tags, ...(patch.addTags ?? [])],
+          extensionIds: current.extensionIds,
+          color: current.color,
+          startUrls: current.startUrls,
+          kernelVersion: current.kernelVersion,
+          window: current.window,
+          proxy: current.proxy,
+          fingerprint: current.fingerprint
+        })
+        return { ...current, ...validated, proxy: current.proxy, updatedAt: now }
       })
-      return { ...current, ...validated, proxy: current.proxy, updatedAt: now }
+      for (const profile of nextProfiles) this.profiles.set(profile.id, profile)
+      await this.persist()
+      return nextProfiles
     })
-    for (const profile of nextProfiles) this.profiles.set(profile.id, profile)
-    await this.persist()
-    return nextProfiles
+  }
+
+  private resolveProfileProxy(
+    draft: ProxyConfig, selection?: ProfileProxySelection, current?: BrowserProfile
+  ): Pick<BrowserProfile, 'proxy' | 'proxyLibraryId'> {
+    if (selection?.mode === 'library') {
+      const entry = this.savedProxy(selection.id)
+      return { proxy: { ...entry.proxy }, proxyLibraryId: entry.id }
+    }
+    if (selection && selection.mode !== 'manual' && selection.mode !== 'save') throw new Error('代理选择无效')
+    const keepPassword = current && draft.protocol !== 'direct'
+      && !draft.password && draft.passwordStored && sameProxyIdentity(draft, current.proxy)
+    const proxy = privateProxyConfig({ ...draft, password: keepPassword ? current.proxy.password : draft.password })
+    if (selection?.mode === 'save') {
+      const entry = this.recordProxy(libraryInput({ name: '', group: '', proxy }))
+      return { proxy, proxyLibraryId: entry.id }
+    }
+    const proxyLibraryId = !selection && current && sameProxy(proxy, current.proxy) ? current.proxyLibraryId : undefined
+    return { proxy, proxyLibraryId }
+  }
+
+  private savedProxy(id: string): SavedProxy {
+    const entry = this.proxyLibrary.get(id)
+    if (!entry) throw new Error('代理库中的代理已不存在')
+    return entry
+  }
+
+  private recordProxy(input: Pick<SavedProxy, 'name' | 'group' | 'proxy'>): SavedProxy {
+    const match = [...this.proxyLibrary.values()].find(entry => sameProxy(entry.proxy, input.proxy))
+    if (match) return match
+    const names = new Set([...this.proxyLibrary.values()].map(entry => entry.name))
+    let name = input.name
+    for (let suffix = 2; names.has(name); suffix++) {
+      const ending = ` (${suffix})`
+      name = input.name.slice(0, 160 - ending.length) + ending
+    }
+    const entry = { id: randomUUID(), ...input, name }
+    this.proxyLibrary.set(entry.id, entry)
+    return entry
+  }
+
+  private linkedProfiles(proxyId: string): BrowserProfile[] {
+    return [...this.profiles.values()].filter(profile => profile.proxyLibraryId === proxyId)
+  }
+
+  private proxyProfileView(profile: BrowserProfile): ProxyLibraryProfile {
+    const { id, name, serialNumber, status, updatedAt } = profile
+    return { id, name, serialNumber, status, updatedAt }
+  }
+
+  listProxyLibrary(): ProxyLibraryView {
+    const candidates: { proxy: ProxyConfig; view: ProxyLibraryView['existing'][number] }[] = []
+    const linked = new Map<string, ProxyLibraryProfile[]>()
+    for (const profile of [...this.profiles.values()].sort((a, b) => a.serialNumber - b.serialNumber)) {
+      const view = this.proxyProfileView(profile)
+      if (profile.proxyLibraryId) {
+        const profiles = linked.get(profile.proxyLibraryId) ?? []
+        profiles.push(view)
+        linked.set(profile.proxyLibraryId, profiles)
+      } else if (profile.proxy.protocol !== 'direct') {
+        const match = candidates.find(item => sameProxy(item.proxy, profile.proxy))
+        if (match) match.view.profiles.push(view)
+        else candidates.push({
+          proxy: profile.proxy,
+          view: {
+            id: profile.id,
+            label: proxyLabel(profile.proxy),
+            alreadySaved: [...this.proxyLibrary.values()].some(entry => sameProxy(entry.proxy, profile.proxy)),
+            profiles: [view]
+          }
+        })
+      }
+    }
+    const entries: ProxyLibraryEntry[] = [...this.proxyLibrary.values()].map(entry => ({
+      ...entry,
+      proxy: { ...entry.proxy, password: '', passwordStored: Boolean(entry.proxy.password) },
+      profiles: linked.get(entry.id) ?? []
+    }))
+    return { entries, existing: candidates.map(item => item.view) }
+  }
+
+  async saveLibraryProxy(input: ProxyLibraryInput, id?: string): Promise<BrowserProfile[]> {
+    if (id === undefined) {
+      return this.mutate(async () => {
+        this.recordProxy(libraryInput(input))
+        await this.persist()
+        return []
+      })
+    }
+    const reserved = this.linkedProfiles(id).map(profile => profile.id)
+    return this.withProfileDataOperations(reserved, () => this.mutate(async () => {
+      const previous = this.savedProxy(id)
+      const next = libraryInput(input, previous)
+      const linked = this.linkedProfiles(id)
+      if (linked.some(profile => !reserved.includes(profile.id))) throw new Error('关联环境已变化，请刷新后重试')
+      const changed = !sameProxy(previous.proxy, next.proxy)
+      if (changed && [...this.proxyLibrary.values()].some(entry => entry.id !== id && sameProxy(entry.proxy, next.proxy))) {
+        throw new Error('代理库已存在相同的代理，请直接换绑到该代理')
+      }
+      const updated = changed ? linked.map(profile => {
+        this.assertProxyEditable(profile)
+        return this.withEffectiveProxy(profile, next.proxy, id)
+      }) : []
+      this.proxyLibrary.set(id, { ...previous, ...next, check: changed ? undefined : previous.check })
+      for (const profile of updated) this.profiles.set(profile.id, profile)
+      await this.persist()
+      return updated
+    }))
+  }
+
+  async importLibraryProxies(text: string, group: string): Promise<{ added: number; duplicates: number }> {
+    const inputs = parseProxyLines(text).map(input => libraryInput({ ...input, group }))
+    return this.mutate(async () => {
+      const size = this.proxyLibrary.size
+      for (const input of inputs) this.recordProxy(input)
+      const added = this.proxyLibrary.size - size
+      if (added) await this.persist()
+      return { added, duplicates: inputs.length - added }
+    })
+  }
+
+  async collectExistingProxies(refs: { id: string; updatedAt: string }[], bind: boolean): Promise<{ profiles: BrowserProfile[]; proxyIds: string[] }> {
+    if (!Array.isArray(refs) || !refs.length || refs.length > this.profiles.size || typeof bind !== 'boolean'
+      || refs.some(ref => !ref || typeof ref.id !== 'string' || typeof ref.updatedAt !== 'string')) throw new Error('代理选择无效')
+    const ids = [...new Set(refs.map(ref => ref.id))]
+    return this.withProfileDataOperations(bind ? ids : [], () => this.mutate(async () => {
+      const updated: BrowserProfile[] = []
+      const proxyIds = new Set<string>()
+      for (const { id, updatedAt } of refs) {
+        const profile = this.get(id)
+        if (profile.proxyLibraryId) {
+          proxyIds.add(profile.proxyLibraryId)
+          continue
+        }
+        if (updatedAt !== profile.updatedAt || profile.proxy.protocol === 'direct') throw new Error('环境配置已变化，请刷新后重试')
+        if (bind) this.assertProxyEditable(profile)
+        const entry = this.recordProxy(libraryInput({ name: '', group: '', proxy: profile.proxy }))
+        proxyIds.add(entry.id)
+        if (bind) {
+          const next = this.withEffectiveProxy(profile, entry.proxy, entry.id)
+          this.profiles.set(id, next)
+          updated.push(next)
+        }
+      }
+      await this.persist()
+      return { profiles: updated, proxyIds: [...proxyIds] }
+    }))
+  }
+
+  private assertProxyEditable(profile: BrowserProfile): void {
+    if (profile.status !== 'closed' && profile.status !== 'error') throw new Error('请先关闭浏览器环境再修改配置')
+  }
+
+  private withEffectiveProxy(profile: BrowserProfile, proxy: ProxyConfig, proxyLibraryId?: string): BrowserProfile {
+    const next = { ...profile, proxy: { ...proxy }, proxyLibraryId, updatedAt: new Date().toISOString() }
+    if (!sameProxy(profile.proxy, proxy)) delete next.proxyCheck
+    return next
+  }
+
+  async bindLibraryProxies(assignments: { profileId: string; proxyId: string | null }[]): Promise<BrowserProfile[]> {
+    if (!Array.isArray(assignments) || !assignments.length || assignments.length > 500
+      || assignments.some(item => !item || typeof item.profileId !== 'string'
+        || (item.proxyId !== null && typeof item.proxyId !== 'string'))) throw new Error('代理选择无效')
+    const ids = assignments.map(item => item.profileId)
+    if (new Set(ids).size !== ids.length) throw new Error('环境选择重复')
+    return this.withProfileDataOperations(ids, () => this.mutate(async () => {
+      const updated = assignments.map(({ profileId, proxyId }) => {
+        const profile = this.get(profileId)
+        this.assertProxyEditable(profile)
+        const entry = proxyId === null ? undefined : this.savedProxy(proxyId)
+        return this.withEffectiveProxy(profile, entry?.proxy ?? profile.proxy, entry?.id)
+      })
+      for (const profile of updated) this.profiles.set(profile.id, profile)
+      await this.persist()
+      return updated
+    }))
+  }
+
+  async removeLibraryProxy(id: string): Promise<void> {
+    return this.mutate(async () => {
+      this.savedProxy(id)
+      if (this.linkedProfiles(id).length) throw new Error('此代理仍有关联环境，请先换绑或取消绑定')
+      this.proxyLibrary.delete(id)
+      await this.persist()
+    })
+  }
+
+  async probeLibraryProxy(id: string, test: (proxy: ProxyConfig) => Promise<ProxyTestResult>): Promise<ProxyTestResult> {
+    return test(this.savedProxy(id).proxy)
+  }
+
+  async testLibraryProxies(ids: string[], test: (proxy: ProxyConfig) => Promise<ProxyTestResult>): Promise<void> {
+    if (!Array.isArray(ids) || !ids.length || ids.length > 100 || ids.some(id => typeof id !== 'string')) {
+      throw new Error('请选择 1–100 条代理进行检测')
+    }
+    const entries = [...new Set(ids)].map(id => this.savedProxy(id))
+    const checked: { entry: SavedProxy; result: ProxyCheckSummary }[] = []
+    for (let index = 0; index < entries.length; index += 5) {
+      checked.push(...await Promise.all(entries.slice(index, index + 5).map(async entry => ({
+        entry,
+        result: { ...await test(entry.proxy), checkedAt: new Date().toISOString() }
+      }))))
+    }
+    await this.mutate(async () => {
+      for (const { entry, result } of checked) {
+        const current = this.proxyLibrary.get(entry.id)
+        if (current && sameProxy(current.proxy, entry.proxy)) {
+          this.proxyLibrary.set(entry.id, { ...current, check: safeProxyCheck(result) })
+        }
+      }
+      await this.persist()
+    })
   }
 
   async removeMany(idsInput: string[]): Promise<void> {
@@ -394,34 +684,42 @@ export class ProfileStore {
   }
 
   async remove(id: string): Promise<void> {
-    const profile = this.get(id)
-    if (profile.status !== 'closed' && profile.status !== 'error') throw new Error('运行中的环境不能删除')
-    await this.assertProfileDataIdentity(id)
-    const source = join(this.vaultPath, 'profiles', id)
-    const recycle = join(this.vaultPath, 'recycle-bin', 'profiles')
-    await mkdir(recycle, { recursive: true })
-    const deletedAt = new Date().toISOString()
-    const record: DeletedProfileRecord = {
-      schemaVersion: 1,
-      deletedAt,
-      profile: {
-        ...profile,
-        status: 'closed',
-        lastError: undefined,
-        proxy: { ...profile.proxy, password: this.secrets.encode(profile.proxy.password) }
+    return this.withProfileDataOperation(id, () => this.mutate(async () => {
+      const profile = this.get(id)
+      if (profile.status !== 'closed' && profile.status !== 'error') throw new Error('运行中的环境不能删除')
+      await this.assertProfileDataIdentity(id)
+      const source = join(this.vaultPath, 'profiles', id)
+      const recycle = join(this.vaultPath, 'recycle-bin', 'profiles')
+      await mkdir(recycle, { recursive: true })
+      const deletedAt = new Date().toISOString()
+      const record: DeletedProfileRecord = {
+        schemaVersion: 1,
+        deletedAt,
+        profile: {
+          ...profile,
+          status: 'closed',
+          lastError: undefined,
+          proxy: { ...profile.proxy, password: this.secrets.encode(profile.proxy.password) }
+        }
       }
-    }
-    const marker = join(source, 'deleted-profile.json')
-    await writeFile(marker, JSON.stringify(record, null, 2), { encoding: 'utf8', mode: 0o600 })
-    const trashId = `${id}-${Date.now()}`
-    try {
-      await rename(source, join(recycle, trashId))
-    } catch (error) {
-      await rm(marker, { force: true })
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-    }
-    this.profiles.delete(id)
-    await this.persist()
+      const marker = join(source, 'deleted-profile.json')
+      await writeFile(marker, JSON.stringify(record, null, 2), { encoding: 'utf8', mode: 0o600 })
+      const target = join(recycle, `${id}-${Date.now()}`)
+      try {
+        await rename(source, target)
+      } catch (error) {
+        await rm(marker, { force: true }).catch(() => undefined)
+        throw error
+      }
+      this.profiles.delete(id)
+      try {
+        await this.persist()
+      } catch (error) {
+        await rename(target, source)
+        await rm(marker, { force: true }).catch(() => undefined)
+        throw error
+      }
+    }))
   }
 
   async listTrash(): Promise<DeletedProfileSummary[]> {
@@ -520,95 +818,106 @@ export class ProfileStore {
   }
 
   async restore(trashId: string): Promise<BrowserProfile> {
-    if (!/^[a-zA-Z0-9-]+$/.test(trashId)) throw new Error('回收站条目标识无效')
-    const source = join(this.vaultPath, 'recycle-bin', 'profiles', trashId)
-    let record: DeletedProfileRecord
-    try {
-      record = JSON.parse(await readFile(join(source, 'deleted-profile.json'), 'utf8')) as DeletedProfileRecord
-    } catch {
-      throw new Error('回收站中的环境数据不完整')
-    }
-    if (record.schemaVersion !== 1 || !record.profile?.id) throw new Error('回收站中的环境元数据无效')
-    if (this.profiles.has(record.profile.id)) throw new Error('相同 ID 的环境已经存在，无法恢复')
-    const profile: BrowserProfile = {
-      ...record.profile,
-      serialNumber: validProfileSerial(record.profile.serialNumber)
-        && !this.list().some((item) => item.serialNumber === record.profile.serialNumber)
-        ? record.profile.serialNumber
-        : this.nextSerialNumber++,
-      kernelVersion: typeof record.profile.kernelVersion === 'string' ? record.profile.kernelVersion : '',
-      group: typeof record.profile.group === 'string' ? record.profile.group : '',
-      tags: Array.isArray(record.profile.tags) ? record.profile.tags : [],
-      extensionIds: Array.isArray(record.profile.extensionIds) ? record.profile.extensionIds : [],
-      fingerprint: {
-        ...record.profile.fingerprint,
-        webrtcPolicy: safeWebRtcPolicy(record.profile.fingerprint?.webrtcPolicy)
-      },
-      window: record.profile.window ?? defaultProfileWindow(),
-      favorite: record.profile.favorite === true,
-      proxy: privateProxyConfig({ ...record.profile.proxy, password: this.secrets.decode(record.profile.proxy.password) }),
-      status: 'closed',
-      lastError: undefined,
-      updatedAt: new Date().toISOString()
-    }
-    if (profile.serialNumber >= this.nextSerialNumber) this.nextSerialNumber = profile.serialNumber + 1
-    if (this.nextSerialNumber > MAX_PROFILE_SERIAL) throw new Error('环境编号空间已用尽')
-    const target = join(this.vaultPath, 'profiles', profile.id)
-    await rename(source, target)
-    try {
-      await this.ensureProfileDirectories(profile.id)
-      await rm(join(target, 'deleted-profile.json'), { force: true })
-      this.profiles.set(profile.id, profile)
-      await this.persist()
-      return profile
-    } catch (error) {
-      this.profiles.delete(profile.id)
-      await rename(target, source).catch(() => undefined)
-      throw error
-    }
+    return this.mutate(async () => {
+      if (!/^[a-zA-Z0-9-]+$/.test(trashId)) throw new Error('回收站条目标识无效')
+      const source = join(this.vaultPath, 'recycle-bin', 'profiles', trashId)
+      let record: DeletedProfileRecord
+      try {
+        record = JSON.parse(await readFile(join(source, 'deleted-profile.json'), 'utf8')) as DeletedProfileRecord
+      } catch {
+        throw new Error('回收站中的环境数据不完整')
+      }
+      if (record.schemaVersion !== 1 || !record.profile?.id) throw new Error('回收站中的环境元数据无效')
+      if (this.profiles.has(record.profile.id)) throw new Error('相同 ID 的环境已经存在，无法恢复')
+      const profile: BrowserProfile = {
+        ...record.profile,
+        proxyLibraryId: undefined,
+        serialNumber: validProfileSerial(record.profile.serialNumber)
+          && !this.list().some((item) => item.serialNumber === record.profile.serialNumber)
+          ? record.profile.serialNumber
+          : this.nextSerialNumber++,
+        kernelVersion: typeof record.profile.kernelVersion === 'string' ? record.profile.kernelVersion : '',
+        group: typeof record.profile.group === 'string' ? record.profile.group : '',
+        tags: Array.isArray(record.profile.tags) ? record.profile.tags : [],
+        extensionIds: Array.isArray(record.profile.extensionIds) ? record.profile.extensionIds : [],
+        fingerprint: {
+          ...record.profile.fingerprint,
+          webrtcPolicy: safeWebRtcPolicy(record.profile.fingerprint?.webrtcPolicy)
+        },
+        window: record.profile.window ?? defaultProfileWindow(),
+        favorite: record.profile.favorite === true,
+        proxy: privateProxyConfig({ ...record.profile.proxy, password: this.secrets.decode(record.profile.proxy.password) }),
+        status: 'closed',
+        lastError: undefined,
+        updatedAt: new Date().toISOString()
+      }
+      if (profile.serialNumber >= this.nextSerialNumber) this.nextSerialNumber = profile.serialNumber + 1
+      if (this.nextSerialNumber > MAX_PROFILE_SERIAL) throw new Error('环境编号空间已用尽')
+      const target = join(this.vaultPath, 'profiles', profile.id)
+      await rename(source, target)
+      try {
+        await this.ensureProfileDirectories(profile.id)
+        this.profiles.set(profile.id, profile)
+        await this.persist()
+        await rm(join(target, 'deleted-profile.json'), { force: true }).catch(() => undefined)
+        return profile
+      } catch (error) {
+        await rename(target, source)
+        throw error
+      }
+    })
   }
 
   async setRuntime(
     id: string,
     patch: Pick<BrowserProfile, 'status'> & Partial<Pick<BrowserProfile, 'lastError' | 'lastOpenedAt'>>
   ): Promise<BrowserProfile> {
-    const current = this.get(id)
-    const profile = {
-      ...current,
-      ...patch,
-      updatedAt: current.updatedAt
-    }
-    if (patch.lastError === undefined) delete profile.lastError
-    this.profiles.set(id, profile)
-    if (patch.lastOpenedAt || patch.status === 'closed' || patch.status === 'error') await this.persist()
-    return profile
+    return this.mutate(async () => {
+      const current = this.get(id)
+      const profile = {
+        ...current,
+        ...patch,
+        updatedAt: current.updatedAt
+      }
+      if (patch.lastError === undefined) delete profile.lastError
+      this.profiles.set(id, profile)
+      if (patch.lastOpenedAt || patch.status === 'closed' || patch.status === 'error') await this.persist()
+      return profile
+    }, false)
   }
 
-  async setProxyCheck(id: string, check: ProxyCheckSummary, baselineIp?: string): Promise<BrowserProfile> {
-    const current = this.get(id)
-    const nextCheck = safeProxyCheck(check)
-    if (!nextCheck) throw new Error('代理检测结果无效')
-    const previousIp = baselineIp ?? (current.proxyCheck?.ok ? current.proxyCheck.ip : undefined)
-    if (previousIp && nextCheck.ok && nextCheck.ip && previousIp !== nextCheck.ip) {
-      nextCheck.exitChanged = true
-      nextCheck.previousIp = previousIp
-    } else {
-      nextCheck.exitChanged = false
-      nextCheck.previousIp = undefined
-    }
-    const profile: BrowserProfile = { ...current, proxyCheck: nextCheck }
-    this.profiles.set(id, profile)
-    await this.persist()
-    return profile
+  async setProxyCheck(id: string, check: ProxyCheckSummary, baselineIp?: string, expectedProxy?: ProxyConfig): Promise<BrowserProfile> {
+    return this.mutate(async () => {
+      const current = this.get(id)
+      if (expectedProxy && !sameProxy(expectedProxy, current.proxy)) {
+        throw new Error('检测期间代理配置已变更，本次结果未保存')
+      }
+      const nextCheck = safeProxyCheck(check)
+      if (!nextCheck) throw new Error('代理检测结果无效')
+      const previousIp = baselineIp ?? (current.proxyCheck?.ok ? current.proxyCheck.ip : undefined)
+      if (previousIp && nextCheck.ok && nextCheck.ip && previousIp !== nextCheck.ip) {
+        nextCheck.exitChanged = true
+        nextCheck.previousIp = previousIp
+      } else {
+        nextCheck.exitChanged = false
+        nextCheck.previousIp = undefined
+      }
+      const profile: BrowserProfile = { ...current, proxyCheck: nextCheck }
+      this.profiles.set(id, profile)
+      await this.persist()
+      return profile
+    })
   }
 
   async setFavorite(id: string, favorite: boolean): Promise<BrowserProfile> {
-    if (typeof favorite !== 'boolean') throw new Error('收藏状态无效')
-    const current = this.get(id)
-    const profile: BrowserProfile = { ...current, favorite, updatedAt: new Date().toISOString() }
-    this.profiles.set(id, profile)
-    await this.persist()
-    return profile
+    return this.mutate(async () => {
+      if (typeof favorite !== 'boolean') throw new Error('收藏状态无效')
+      const current = this.get(id)
+      const profile: BrowserProfile = { ...current, favorite, updatedAt: new Date().toISOString() }
+      this.profiles.set(id, profile)
+      await this.persist()
+      return profile
+    })
   }
 
   profileDataPath(id: string): string {
@@ -675,14 +984,26 @@ export class ProfileStore {
   }
 
   private persist(): Promise<void> {
+    const entries = [...this.proxyLibrary.values()].map(entry => ({
+      ...entry,
+      proxy: { ...entry.proxy, password: this.secrets.encodeProtected
+        ? this.secrets.encodeProtected(entry.proxy.password)
+        : this.secrets.encode(entry.proxy.password) }
+    }))
+    const encoded = new Map(entries.map(entry => [entry.id, entry.proxy.password]))
+    const bindings: NonNullable<StoreFile['proxyLibrary']>['bindings'] = []
     const data: StoreFile = {
       schemaVersion: 11,
       nextSerialNumber: this.nextSerialNumber,
-      profiles: this.list().map((profile) => ({
-        ...profile,
-        proxy: { ...profile.proxy, password: this.secrets.encode(profile.proxy.password) }
-      }))
+      profiles: this.list().map(({ proxyLibraryId, ...profile }) => {
+        if (proxyLibraryId) bindings.push([profile.id, proxyLibraryId])
+        const password = proxyLibraryId ? encoded.get(proxyLibraryId) : this.secrets.encode(profile.proxy.password)
+        if (password === undefined) throw new Error('环境引用的代理已不存在')
+        // The effective inline config also keeps existing exports and older app versions usable.
+        return { ...profile, proxy: { ...profile.proxy, password } }
+      })
     }
+    if (entries.length) data.proxyLibrary = { entries, bindings }
     const operation = this.writeQueue.catch(() => undefined).then(async () => {
       await mkdir(dirname(this.profilesPath), { recursive: true })
       const temporary = `${this.profilesPath}.tmp`

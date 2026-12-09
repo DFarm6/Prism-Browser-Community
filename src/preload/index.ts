@@ -8,8 +8,8 @@ const api: BrowserApi = {
   },
   profiles: {
     list: () => ipcRenderer.invoke('profiles:list'),
-    create: (draft: ProfileDraft) => ipcRenderer.invoke('profiles:create', draft),
-    update: (id: string, draft: ProfileDraft) => ipcRenderer.invoke('profiles:update', id, draft),
+    create: (draft: ProfileDraft, selection) => ipcRenderer.invoke('profiles:create', draft, selection),
+    update: (id: string, draft: ProfileDraft, selection) => ipcRenderer.invoke('profiles:update', id, draft, selection),
     duplicate: (id: string) => ipcRenderer.invoke('profiles:duplicate', id),
     exportConfig: (id: string) => ipcRenderer.invoke('profiles:export-config', id),
     importConfig: () => ipcRenderer.invoke('profiles:import-config'),
@@ -77,6 +77,16 @@ const api: BrowserApi = {
     status: () => ipcRenderer.invoke('announcements:status'),
     check: () => ipcRenderer.invoke('announcements:check'),
     openAction: () => ipcRenderer.invoke('announcements:open-action')
+  },
+  proxyLibrary: {
+    list: () => ipcRenderer.invoke('proxy-library:list'),
+    save: (input, id) => ipcRenderer.invoke('proxy-library:save', input, id),
+    import: (text, group) => ipcRenderer.invoke('proxy-library:import', text, group),
+    collect: (refs, bind) => ipcRenderer.invoke('proxy-library:collect', refs, bind),
+    bind: (assignments) => ipcRenderer.invoke('proxy-library:bind', assignments),
+    remove: (id) => ipcRenderer.invoke('proxy-library:remove', id),
+    test: (ids) => ipcRenderer.invoke('proxy-library:test', ids),
+    probe: (id) => ipcRenderer.invoke('proxy-library:probe', id)
   },
   proxy: {
     test: (config, profileId) => ipcRenderer.invoke('proxy:test', config, profileId)

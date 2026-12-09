@@ -50,8 +50,9 @@ import {
   type TableColumnsType
 } from 'antd'
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import type { AnnouncementStatus, AppRecoveryStatus, AppUpdateStatus, AutomationStatus, BrowserCrashRecord, BrowserExtension, BrowserProfileView, EngineStatus, KernelRelease, LaunchDiagnosticReport, LicenseStatus, McpProfilePermission, McpStatus, ProfileDraft, ProfileStoreHealth, ScheduledTask, StorageOverview } from '../../shared/types'
+import type { AnnouncementStatus, AppRecoveryStatus, AppUpdateStatus, AutomationStatus, BrowserCrashRecord, BrowserExtension, BrowserProfileView, EngineStatus, KernelRelease, LaunchDiagnosticReport, LicenseStatus, McpProfilePermission, McpStatus, ProfileDraft, ProfileProxySelection, ProfileStoreHealth, ScheduledTask, StorageOverview } from '../../shared/types'
 import { ProfileEditor } from './ProfileEditor'
+import { ProxyLibraryModal } from './ProxyLibraryModal'
 import { KernelManagerModal } from './KernelManagerModal'
 import { ProfileDataModal } from './ProfileDataModal'
 import { RecycleBinModal } from './RecycleBinModal'
@@ -123,6 +124,7 @@ export default function App() {
   const [query, setQuery] = useState('')
   const [editing, setEditing] = useState<BrowserProfileView | undefined>()
   const [editorOpen, setEditorOpen] = useState(false)
+  const [proxyLibraryMode, setProxyLibraryMode] = useState<'library' | 'bind' | null>(null)
   const [saving, setSaving] = useState(false)
   const [kernelManagerOpen, setKernelManagerOpen] = useState(false)
   const [importing, setImporting] = useState(false)
@@ -412,12 +414,12 @@ export default function App() {
     }
   }
 
-  async function saveProfile(draft: ProfileDraft): Promise<void> {
+  async function saveProfile(draft: ProfileDraft, selection?: ProfileProxySelection): Promise<void> {
     setSaving(true)
     try {
       const saved = editing
-        ? await window.browserApi.profiles.update(editing.id, draft)
-        : await window.browserApi.profiles.create(draft)
+        ? await window.browserApi.profiles.update(editing.id, draft, selection)
+        : await window.browserApi.profiles.create(draft, selection)
       upsert(saved)
       setEditorOpen(false)
       setEditing(undefined)
@@ -820,6 +822,7 @@ export default function App() {
             ? <Typography.Text type="secondary">{t("本地网络")}</Typography.Text>
             : <><Tag>{profile.proxy.protocol.toUpperCase()}</Tag>{profile.proxy.host}:{profile.proxy.port}</>}</div>
           {proxyCheckTag(profile)}
+          {profile.proxyLibraryId && <Tag>{t("代理库")}</Tag>}
         </div>
       )
     },
@@ -896,6 +899,9 @@ export default function App() {
         <div className="nav-item active"><AppstoreOutlined /><span>{t("浏览器环境")}</span><b>{profiles.length}</b></div>
         <button className="nav-item sidebar-action" onClick={() => setRecycleBinOpen(true)}>
           <RestOutlined /><span>{t("环境回收站")}</span>
+        </button>
+        <button className="nav-item sidebar-action" onClick={() => setProxyLibraryMode('library')}>
+          <ApiOutlined /><span>{t("代理管理")}</span>
         </button>
         <div className="sidebar-section-label secondary">{t("工具与自动化")}</div>
         <button className="nav-item sidebar-action" onClick={() => setExtensionManagerOpen(true)}>
@@ -1069,6 +1075,7 @@ export default function App() {
                     >{t("批量打开")}</Button>
                     <Button size="small" icon={<PoweroffOutlined />} loading={batchBusy} onClick={() => void runBatch('close')}>{t("批量关闭")}</Button>
                     <Button size="small" icon={<ApiOutlined />} loading={batchBusy} onClick={() => void runProxyChecks(selectedIds)}>{t("检测代理")}</Button>
+                    <Button size="small" disabled={batchBusy} onClick={() => setProxyLibraryMode('bind')}>{t("批量换绑代理")}</Button>
                     <Button size="small" icon={<TagsOutlined />} disabled={batchBusy} onClick={() => setBatchClassificationOpen(true)}>{t("分组/标签")}</Button>
                     <Button size="small" danger icon={<DeleteOutlined />} disabled={batchBusy} onClick={confirmBatchRemove}>{t("移入回收站")}</Button>
                   </Space>
@@ -1187,6 +1194,12 @@ export default function App() {
         onClose={() => setMcpOpen(false)}
       />
 
+      {proxyLibraryMode && <ProxyLibraryModal
+        mode={proxyLibraryMode}
+        profiles={profiles.filter(profile => selectedIds.includes(profile.id))}
+        onProfilesChanged={updated => updated.forEach(upsert)}
+        onClose={() => setProxyLibraryMode(null)}
+      />}
       <ProfileEditor
         open={editorOpen}
         profile={editing}

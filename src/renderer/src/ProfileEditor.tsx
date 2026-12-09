@@ -31,7 +31,7 @@ import {
   refreshSeededGpuIdentity
 } from '../../shared/hardware-profiles'
 import { effectiveNetworkIdentity } from '../../shared/network-identity'
-import type { BrowserExtension, BrowserProfileView, EngineStatus, HardwareProfileId, KernelRelease, ProfileDraft, ProxyTestResult } from '../../shared/types'
+import type { BrowserExtension, BrowserProfileView, EngineStatus, HardwareProfileId, KernelRelease, ProfileDraft, ProfileProxySelection, ProxyLibraryEntry, ProxyTestResult } from '../../shared/types'
 import { kernelRequiresPro } from '../../shared/kernel-policy'
 
 interface EditorValues extends Omit<ProfileDraft, 'startUrls' | 'color'> {
@@ -50,7 +50,7 @@ interface ProfileEditorProps {
   groups: string[]
   proEnabled: boolean
   onCancel: () => void
-  onSave: (draft: ProfileDraft) => Promise<void>
+  onSave: (draft: ProfileDraft, selection?: ProfileProxySelection) => Promise<void>
 }
 
 function editorValues(profile: BrowserProfileView | undefined, index: number): EditorValues {
@@ -98,6 +98,11 @@ export function ProfileEditor({ open, profile, suggestedIndex, saving, extension
   const fingerprintGpuBucket = Form.useWatch(['fingerprint', 'gpuBucket'], form)
   const kernelVersion = Form.useWatch('kernelVersion', form) ?? ''
   const windowMode = Form.useWatch(['window', 'mode'], form) ?? 'auto'
+  const [library, setLibrary] = useState<ProxyLibraryEntry[]>([])
+  const [source, setSource] = useState<'manual' | 'library'>('manual')
+  const [savedId, setSavedId] = useState('')
+  const [saveToLibrary, setSaveToLibrary] = useState(false)
+  const [libraryError, setLibraryError] = useState(false)
   const [testingProxy, setTestingProxy] = useState(false)
   const [proxyResult, setProxyResult] = useState<ProxyTestResult | null>(null)
   const pinnedKernel = kernels.find((kernel) => kernel.version === kernelVersion)
@@ -130,16 +135,28 @@ export function ProfileEditor({ open, profile, suggestedIndex, saving, extension
   useEffect(() => {
     if (open) {
       form.setFieldsValue(editorValues(profile, suggestedIndex))
+      setSource(profile?.proxyLibraryId ? 'library' : 'manual')
+      setSavedId(profile?.proxyLibraryId ?? '')
+      setSaveToLibrary(false)
       setProxyResult(null)
+      setLibraryError(false)
+      let active = true
+      void window.browserApi.proxyLibrary.list()
+        .then(result => { if (active) setLibrary(result.entries) })
+        .catch(() => { if (active) setLibraryError(true) })
+      return () => { active = false }
     }
   }, [form, open, profile, suggestedIndex])
 
   async function testCurrentProxy(): Promise<void> {
     try {
-      if (proxyProtocol !== 'direct') await form.validateFields([['proxy', 'host'], ['proxy', 'port']])
+      if (source === 'manual' && proxyProtocol !== 'direct') await form.validateFields([['proxy', 'host'], ['proxy', 'port']])
       setTestingProxy(true)
       setProxyResult(null)
-      setProxyResult(await window.browserApi.proxy.test(form.getFieldValue('proxy'), profile?.id))
+      const result = source === 'library'
+        ? await window.browserApi.proxyLibrary.probe(savedId)
+        : await window.browserApi.proxy.test(form.getFieldValue('proxy'), profile?.id)
+      setProxyResult(result)
     } catch (error) {
       if (!(error && typeof error === 'object' && 'errorFields' in error)) {
         setProxyResult({ ok: false, latencyMs: 0, error: error instanceof Error ? error.message : String(error) })
@@ -150,6 +167,7 @@ export function ProfileEditor({ open, profile, suggestedIndex, saving, extension
   }
 
   async function submit(): Promise<void> {
+    if (source === 'library' && !library.some(entry => entry.id === savedId)) return
     await form.validateFields()
     const values = form.getFieldsValue(true) as EditorValues
     const color = typeof values.color === 'string' ? values.color : values.color.toHexString()
@@ -162,10 +180,11 @@ export function ProfileEditor({ open, profile, suggestedIndex, saving, extension
       startUrls: values.startUrlsText.split(/\r?\n/).map((line) => line.trim()).filter(Boolean),
       kernelVersion: values.kernelVersion,
       window: values.window,
-      proxy: values.proxy,
+      proxy: source === 'library' ? library.find(entry => entry.id === savedId)?.proxy ?? values.proxy : values.proxy,
       extensionIds: values.extensionIds,
       fingerprint: values.fingerprint
-    })
+    }, source === 'library' ? { mode: 'library', id: savedId }
+      : { mode: saveToLibrary && proxyProtocol !== 'direct' ? 'save' : 'manual' })
   }
 
   const general = (
@@ -265,6 +284,26 @@ export function ProfileEditor({ open, profile, suggestedIndex, saving, extension
 
   const proxy = (
     <div className="editor-section">
+      <Form.Item label={t("代理来源")}>
+        <Select value={source} onChange={value => { setSource(value); setProxyResult(null) }}
+          options={[
+            { value: 'manual', label: t("本地网络或手动配置") },
+            { value: 'library', label: t("从代理库选择"), disabled: libraryError }
+          ]} />
+      </Form.Item>
+      {source === 'library' ? (
+        <Form.Item label={t("已保存的代理")} required
+          validateStatus={savedId && !library.some(entry => entry.id === savedId) ? 'error' : undefined}
+          extra={library.length ? undefined : t("请先在代理管理中添加代理")}>
+          <Select showSearch optionFilterProp="label" value={savedId || undefined}
+            placeholder={t("请选择代理")}
+            options={library.map(entry => ({
+              value: entry.id,
+              label: `${entry.name} · ${entry.proxy.host}:${entry.proxy.port}`
+            }))}
+            onChange={value => { setSavedId(value); setProxyResult(null) }} />
+        </Form.Item>
+      ) : <>
       <Form.Item name={['proxy', 'protocol']} label={t("代理方式")}>
         <Select
           options={[
@@ -316,11 +355,15 @@ export function ProfileEditor({ open, profile, suggestedIndex, saving, extension
               </Form.Item>
             </Col>
           </Row>
+          <Checkbox checked={saveToLibrary} onChange={event => setSaveToLibrary(event.target.checked)}>
+            {t("保存并绑定到代理库")}
+          </Checkbox>
         </>
       )}
+      </>}
       <Space className="proxy-test-row">
-        <Button loading={testingProxy} onClick={() => void testCurrentProxy()}>{t("检测连接")}</Button>
-        {proxyResult && !proxyResult.ok && <Typography.Text type="danger">{t("连接失败：{0}", proxyResult.error)}</Typography.Text>}
+        <Button disabled={source === 'library' && !savedId} loading={testingProxy} onClick={() => void testCurrentProxy()}>{t("检测连接")}</Button>
+        {proxyResult && !proxyResult.ok && <Typography.Text type="danger">{t("连接失败：{0}", mt(proxyResult.error))}</Typography.Text>}
       </Space>
       {proxyResult?.ok && (
         <div className="proxy-test-result">
@@ -348,7 +391,8 @@ export function ProfileEditor({ open, profile, suggestedIndex, saving, extension
                   : timezoneMismatch ? t("与指纹时区 {0} 不一致", fingerprintTimezone) : t("与指纹时区一致")}
               </Typography.Text>
               {timezoneMismatch && proxyResult.geoConfidence !== 'conflict' && (
-                <Button size="small" onClick={() => form.setFieldValue(['fingerprint', 'timezone'], proxyResult.timezone)}>{t("应用代理时区")}</Button>
+                <Button size="small" onClick={() => form.setFieldValue(['fingerprint', 'timezone'], proxyResult.timezone)}>
+                  {t("应用代理时区")}</Button>
               )}
             </div>
           )}
@@ -618,6 +662,7 @@ export function ProfileEditor({ open, profile, suggestedIndex, saving, extension
       okText={profile ? t("保存修改") : t("创建环境")}
       cancelText={t("取消")}
       onCancel={onCancel}
+      okButtonProps={{ disabled: source === 'library' && !library.some(entry => entry.id === savedId) }}
       onOk={() => void submit()}
     >
       <Typography.Paragraph type="secondary" className="editor-intro">{t("每个环境的数据、指纹和网络设置彼此独立。")}</Typography.Paragraph>

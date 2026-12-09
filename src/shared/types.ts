@@ -137,6 +137,43 @@ export interface ProxyConfig {
   passwordStored?: boolean
 }
 
+export interface ProxyLibraryInput {
+  name: string
+  group: string
+  proxy: ProxyConfig
+}
+
+export interface ProxyLibraryProfile {
+  id: string
+  name: string
+  serialNumber: number
+  status: ProfileStatus
+  updatedAt: string
+}
+
+export interface ProxyLibraryEntry {
+  id: string
+  name: string
+  group: string
+  proxy: PublicProxyConfig
+  profiles: ProxyLibraryProfile[]
+  check?: ProxyCheckSummary
+}
+
+export interface ExistingProxyCandidate {
+  id: string
+  label: string
+  alreadySaved: boolean
+  profiles: ProxyLibraryProfile[]
+}
+
+export interface ProxyLibraryView {
+  entries: ProxyLibraryEntry[]
+  existing: ExistingProxyCandidate[]
+}
+
+export type ProfileProxySelection = { mode: 'manual' | 'save' } | { mode: 'library'; id: string }
+
 export interface FingerprintConfig {
   seed: number
   hardwareProfileId: HardwareProfileId
@@ -176,6 +213,7 @@ export interface BrowserProfile {
   window: ProfileWindowConfig
   favorite: boolean
   proxy: ProxyConfig
+  proxyLibraryId?: string
   fingerprint: FingerprintConfig
   createdAt: string
   updatedAt: string
@@ -420,8 +458,8 @@ export interface BrowserApi {
   }
   profiles: {
     list: () => Promise<BrowserProfileView[]>
-    create: (draft: ProfileDraft) => Promise<BrowserProfileView>
-    update: (id: string, draft: ProfileDraft) => Promise<BrowserProfileView>
+    create: (draft: ProfileDraft, selection?: ProfileProxySelection) => Promise<BrowserProfileView>
+    update: (id: string, draft: ProfileDraft, selection?: ProfileProxySelection) => Promise<BrowserProfileView>
     duplicate: (id: string) => Promise<BrowserProfileView>
     exportConfig: (id: string) => Promise<string | null>
     importConfig: () => Promise<BrowserProfileView | null>
@@ -481,6 +519,20 @@ export interface BrowserApi {
     status: () => Promise<AnnouncementStatus>
     check: () => Promise<AnnouncementStatus>
     openAction: () => Promise<void>
+  }
+  proxyLibrary: {
+    list: () => Promise<ProxyLibraryView>
+    save: (input: ProxyLibraryInput, id?: string) => Promise<BrowserProfileView[]>
+    import: (text: string, group: string) => Promise<{ added: number; duplicates: number }>
+    collect: (refs: { id: string; updatedAt: string }[], bind: boolean) => Promise<{
+      profiles: BrowserProfileView[]
+      proxyIds: string[]
+      view: ProxyLibraryView
+    }>
+    bind: (assignments: { profileId: string; proxyId: string | null }[]) => Promise<BrowserProfileView[]>
+    remove: (id: string) => Promise<void>
+    test: (ids: string[]) => Promise<void>
+    probe: (id: string) => Promise<ProxyTestResult>
   }
   proxy: {
     test: (config: ProxyConfig, profileId?: string) => Promise<ProxyTestResult>

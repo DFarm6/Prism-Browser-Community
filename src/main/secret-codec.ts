@@ -3,6 +3,7 @@ import { safeStorage } from 'electron'
 export interface SecretCodec {
   encode(value: string): string
   decode(value: string): string
+  encodeProtected?(value: string): string
 }
 
 export const identitySecretCodec: SecretCodec = {
@@ -17,6 +18,12 @@ export class ElectronSecretCodec implements SecretCodec {
       return `encrypted:v1:${safeStorage.encryptString(value).toString('base64')}`
     }
     return `fallback:v1:${Buffer.from(value, 'utf8').toString('base64')}`
+  }
+
+  encodeProtected(value: string): string {
+    if (!value) return ''
+    if (!safeStorage.isEncryptionAvailable()) throw new Error('系统凭据存储当前不可用，无法保存代理密码')
+    return `encrypted:v1:${safeStorage.encryptString(value).toString('base64')}`
   }
 
   decode(value: string): string {
