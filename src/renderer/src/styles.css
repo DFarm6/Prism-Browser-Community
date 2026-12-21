@@ -70,7 +70,7 @@ button, input, textarea { font: inherit; }
 .page-kicker { display: block; margin-bottom: 5px; color: #5b73d9; font-size: 10px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; }
 .plan-pill { border-color: #dfe5ff; color: #5266c9; background: #f5f7ff; }
 .plan-pill:hover { border-color: #aebcff !important; color: #4055bc !important; background: #eef1ff !important; }
-.plan-pill.active { border-color: #c8e9dc; color: #16815b; background: #edf9f4; }
+.plan-pill.active { border-color: var(--accent-line); color: var(--accent); background: var(--soft); }
 .engine-alert { margin-bottom: 18px; border: 0; box-shadow: 0 2px 9px rgba(29, 35, 55, .04); }
 .summary-row { display: grid; grid-template-columns: 150px 150px minmax(240px, 1fr) minmax(180px, .7fr); gap: 14px; margin-bottom: 18px; }
 .summary-card {
@@ -119,7 +119,7 @@ button, input, textarea { font: inherit; }
 .editor-intro { margin-bottom: 4px !important; }
 .editor-section { min-height: 375px; padding: 8px 3px 0; }
 .form-hint { margin-top: -6px; color: #8b93a3; font-size: 12px; line-height: 1.6; }
-.form-hint.prominent { margin: -8px 0 0; padding: 10px 12px; border-radius: 8px; color: #6e5b16; background: #fff8dc; }
+.form-hint.prominent { margin: -8px 0 0; padding: 10px 12px; border: 1px solid var(--accent-line); border-radius: 8px; color: var(--ink); background: var(--soft); }
 .full-width { width: 100%; }
 .seed-action { display: flex; align-items: center; padding-top: 29px; }
 .resolution-input { width: calc(50% - 20px) !important; }
@@ -176,18 +176,15 @@ button, input, textarea { font: inherit; }
 .activation-form { display: flex; flex-direction: column; gap: 8px; }
 .activation-form .ant-typography { min-height: 30px; font-size: 10px; line-height: 1.45; }
 .workspace-migration-modal .ant-modal-content { border-radius: 16px; }
-.workspace-migration-modal .ant-alert { border: 0; border-radius: 12px; background: #f5f7fb; }
 .workspace-migration-modal .ant-input-affix-wrapper { margin-top: 8px; }
 .workspace-migration-modal .ant-radio-group { display: block; margin-top: 10px; }
 .automation-modal .ant-modal-content { border-radius: 16px; }
-.automation-modal .ant-alert { border: 0; border-radius: 12px; }
 .automation-status-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .automation-status-row > div > div { display: flex; align-items: center; gap: 8px; margin-top: 5px; }
 .automation-credential-box { display: flex; flex-direction: column; gap: 8px; padding: 14px; border: 1px solid #e1e7f0; border-radius: 12px; background: #f8fafc; }
 .automation-credential-box .ant-typography:not(:first-child) { margin-top: 5px; }
 .automation-actions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
 .scheduler-modal .ant-modal-content { border-radius: 16px; }
-.scheduler-modal .ant-alert { border: 0; border-radius: 12px; }
 .scheduler-toolbar { display: flex; align-items: center; justify-content: space-between; }
 .scheduler-list { display: flex; flex-direction: column; gap: 9px; max-height: 430px; overflow-y: auto; }
 .scheduler-task { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 10px; align-items: flex-start; padding: 13px; border: 1px solid #e3e8f0; border-radius: 12px; background: #fff; }
@@ -206,7 +203,6 @@ button, input, textarea { font: inherit; }
 .scheduler-form label { display: flex; flex-direction: column; gap: 6px; color: #535e73; font-size: 12px; font-weight: 600; }
 .scheduler-form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .mcp-modal .ant-modal-content { border-radius: 16px; }
-.mcp-modal .ant-alert { border: 0; border-radius: 12px; }
 .mcp-status-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 .mcp-permissions, .mcp-configuration { padding: 14px; border: 1px solid #e2e7ef; border-radius: 13px; background: #fafbfd; }
 .mcp-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 11px; }
@@ -224,7 +220,7 @@ button, input, textarea { font: inherit; }
 .license-active-panel > .anticon { font-size: 19px; }
 .license-active-panel strong, .license-active-panel span { display: block; }
 .license-active-panel span { margin-top: 3px; color: #5c756b; font-size: 10px; }
-.plan-modal .ant-alert { margin: 0 24px 22px; border: 0; border-radius: 12px; background: #f5f7fb; }
+.plan-modal .ant-alert { margin: 0 24px 22px; }
 
 @media (max-width: 1150px) {
   .content { padding-inline: 24px; }
@@ -251,3 +247,5 @@ button, input, textarea { font: inherit; }
 .proxy-library-profile-list .ant-tag {
   margin-inline-start: 8px;
 }
+
+.wrap-actions-list .ant-list-item-action { display: flex; flex-wrap: wrap; row-gap: 6px; }

@@ -41,6 +41,7 @@ export interface LicenseStatus {
 }
 
 export interface ProductAnnouncement {
+  localizations?: Record<string, { title: string; body: string; actionLabel?: string }>
   id: string
   title: string
   body: string
@@ -174,6 +175,11 @@ export interface ProxyLibraryView {
 
 export type ProfileProxySelection = { mode: 'manual' | 'save' } | { mode: 'library'; id: string }
 
+export type ExtensionDownloadNetwork =
+  | { mode: 'direct' }
+  | { mode: 'system' }
+  | { mode: 'profile'; profileId: string }
+
 export interface FingerprintConfig {
   seed: number
   hardwareProfileId: HardwareProfileId
@@ -250,6 +256,9 @@ export interface BrowserExtension {
   path: string
   /** Loads this extension in every profile in addition to profile-specific selections. */
   globalEnabled: boolean
+  source?: 'local' | 'chrome-web-store'
+  storeId?: string
+  sourceUrl?: string
 }
 
 export interface AppSettings {
@@ -577,6 +586,7 @@ export interface BrowserApi {
   extensions: {
     list: () => Promise<BrowserExtension[]>
     importDirectory: () => Promise<BrowserExtension | null>
+    importWebStore: (url: string, network: ExtensionDownloadNetwork) => Promise<BrowserExtension>
     openSourceFolder: (id: string) => Promise<string>
     setGlobalEnabled: (id: string, enabled: boolean) => Promise<BrowserExtension>
     remove: (id: string) => Promise<void>

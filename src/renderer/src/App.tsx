@@ -4,7 +4,6 @@ import {
   ApiOutlined,
   AppstoreOutlined,
   AppstoreAddOutlined,
-  CheckCircleFilled,
   ClockCircleOutlined,
   CopyOutlined,
   CrownOutlined,
@@ -12,8 +11,10 @@ import {
   DeleteOutlined,
   DownloadOutlined,
   EditOutlined,
-  FolderOutlined,
   GlobalOutlined,
+  MenuFoldOutlined,
+  MenuUnfoldOutlined,
+  MoonOutlined,
   MoreOutlined,
   PlusOutlined,
   PoweroffOutlined,
@@ -25,6 +26,7 @@ import {
   SettingOutlined,
   StarFilled,
   StarOutlined,
+  SunOutlined,
   TagsOutlined,
   UploadOutlined,
   WarningFilled
@@ -52,6 +54,7 @@ import {
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { AnnouncementStatus, AppRecoveryStatus, AppUpdateStatus, AutomationStatus, BrowserCrashRecord, BrowserExtension, BrowserProfileView, EngineStatus, KernelRelease, LaunchDiagnosticReport, LicenseStatus, McpProfilePermission, McpStatus, ProfileDraft, ProfileProxySelection, ProfileStoreHealth, ScheduledTask, StorageOverview } from '../../shared/types'
 import { ProfileEditor } from './ProfileEditor'
+import { EnvironmentDetails } from './EnvironmentDetails'
 import { ProxyLibraryModal } from './ProxyLibraryModal'
 import { KernelManagerModal } from './KernelManagerModal'
 import { ProfileDataModal } from './ProfileDataModal'
@@ -61,17 +64,34 @@ import { LaunchDiagnosticsModal } from './LaunchDiagnosticsModal'
 import { CrashHistoryModal } from './CrashHistoryModal'
 import { BatchResultModal, type BatchOperationResult } from './BatchResultModal'
 import { UpdateModal } from './UpdateModal'
+import { localizedAnnouncement } from '../../shared/announcement-locale'
 import { PlanModal } from './PlanModal'
 import { WorkspaceMigrationModal } from './WorkspaceMigrationModal'
 import { AutomationModal } from './AutomationModal'
 import { SchedulerModal } from './SchedulerModal'
 import { McpModal } from './McpModal'
-import { effectiveNetworkIdentity, geoConflictConfirmationMessage } from '../../shared/network-identity'
+import { geoConflictConfirmationMessage } from '../../shared/network-identity'
 import { kernelRequiresPro } from '../../shared/kernel-policy'
 import { orderBatchLaunchProfiles, waitForBatchLaunchGap } from './batch-launch-order'
 import { profileTableSorters } from './profile-table-sort'
 
 const { Sider, Content } = Layout
+const WORKSPACE_SIDEBAR_KEY = 'prism-browser-workspace-sidebar-expanded'
+
+function initialSidebarExpanded(): boolean {
+  try { return window.localStorage.getItem(WORKSPACE_SIDEBAR_KEY) === 'true' }
+  catch { return false }
+}
+const PROFILE_PAGE_SIZES = [10, 20, 50, 100]
+const PROFILE_PAGE_SIZE_KEY = 'prism-browser-profile-page-size'
+
+function initialProfilePageSize(): number {
+  try {
+    const saved = Number(window.localStorage.getItem(PROFILE_PAGE_SIZE_KEY))
+    if (PROFILE_PAGE_SIZES.includes(saved)) return saved
+  } catch { /* Storage may be unavailable. */ }
+  return 20
+}
 
 function humanError(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error)
@@ -80,28 +100,49 @@ function humanError(error: unknown): string {
 
 function statusTag(profile: BrowserProfileView) {
   const map = {
-    closed: { color: 'default', text: t("已关闭") },
-    starting: { color: 'processing', text: t("启动中") },
-    running: { color: 'success', text: t("运行中") },
-    stopping: { color: 'warning', text: t("关闭中") },
-    orphaned: { color: 'volcano', text: t("进程遗留") },
-    error: { color: 'error', text: t("异常") }
+    closed: t("已关闭"),
+    starting: t("启动中"),
+    running: t("运行中"),
+    stopping: t("关闭中"),
+    orphaned: t("进程遗留"),
+    error: t("异常")
   } as const
-  const item = map[profile.status]
-  return <Tooltip title={mt(profile.lastError)}><Tag color={item.color}>{item.text}</Tag></Tooltip>
+  const label = map[profile.status]
+  return (
+    <Tooltip title={mt(profile.lastError) || label}>
+      <span className={'workspace-profile-state state-' + profile.status}>
+        <i aria-hidden="true" /><span>{label}</span>
+      </span>
+    </Tooltip>
+  )
 }
 
-function proxyCheckTag(profile: BrowserProfileView) {
+function proxyCheckTag(profile: BrowserProfileView, compact = false) {
   const check = profile.proxyCheck
   if (!check) return <Typography.Text type="secondary" className="proxy-check-line">{t("未检测")}</Typography.Text>
   const stale = Date.now() - Date.parse(check.checkedAt) > 24 * 60 * 60 * 1000
   const detail = check.ok
     ? [check.ip, check.country, check.city, `${check.latencyMs} ms`, new Date(check.checkedAt).toLocaleString(getLocale())].filter(Boolean).join(' · ')
-    : `${mt(check.error ?? t("连接失败"))} · ${new Date(check.checkedAt).toLocaleString(getLocale())}`
+    : `${mt(check.error) || t("连接失败")} · ${new Date(check.checkedAt).toLocaleString(getLocale())}`
+  const regionOverrides: Record<string, string> = { HK: t("香港"), MO: t("澳门"), TW: t("台湾") }
+  const countryCode = check.countryCode?.toUpperCase()
+  let regionName = check.country
+  if (countryCode) {
+    try {
+      regionName = regionOverrides[countryCode] ?? new Intl.DisplayNames([getLocale()], { type: 'region' }).of(countryCode) ?? check.country
+    } catch {
+      regionName = check.country
+    }
+  }
+  const label = compact
+    ? [regionName ?? check.ip ?? t('可用'), `${check.latencyMs} ms`]
+    : [check.ip ?? t('可用'), regionName, `${check.latencyMs} ms`]
+  if (check.exitChanged) label.push(t('出口变化'))
+  else if (stale) label.push(t('结果已过期'))
   return (
     <Tooltip title={detail}>
       <Tag color={check.exitChanged ? 'volcano' : check.ok ? stale ? 'warning' : 'success' : 'error'} className="proxy-check-tag">
-        {check.ok ? `${check.ip ?? t("可用")} · ${check.latencyMs} ms${check.exitChanged ? ' · ' + t('出口变化') : stale ? ' · ' + t('已过期') : ''}` : t("检测失败")}
+        {check.ok ? label.filter(Boolean).join(' · ') : t('检测失败')}
       </Tag>
     </Tooltip>
   )
@@ -113,7 +154,12 @@ function formatBytes(bytes: number): string {
   return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`
 }
 
-export default function App() {
+interface AppProps {
+  colorMode: 'light' | 'dark'
+  onColorModeChange: (mode: 'light' | 'dark') => void
+}
+
+export default function App({ colorMode, onColorModeChange }: AppProps) {
   const locale = useSyncExternalStore(subscribeLocale, getLocale)
   const [profiles, setProfiles] = useState<BrowserProfileView[]>([])
   const [engine, setEngine] = useState<EngineStatus | null>(null)
@@ -132,6 +178,10 @@ export default function App() {
   const [selectedStatus, setSelectedStatus] = useState('__all__')
   const [sortMode, setSortMode] = useState<'updated' | 'recent' | 'name' | 'created'>('updated')
   const [favoritesOnly, setFavoritesOnly] = useState(false)
+  const [sidebarExpanded, setSidebarExpanded] = useState(initialSidebarExpanded)
+  const [detailsId, setDetailsId] = useState<string | null>()
+  const [profilePage, setProfilePage] = useState(1)
+  const [profilePageSize, setProfilePageSize] = useState(initialProfilePageSize)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [batchBusy, setBatchBusy] = useState(false)
   const [batchResult, setBatchResult] = useState<BatchOperationResult>()
@@ -168,6 +218,11 @@ export default function App() {
   const [mcpStatus, setMcpStatus] = useState<McpStatus | null>(null)
   const [mcpPermissions, setMcpPermissions] = useState<McpProfilePermission[]>([])
   const [messageApi, contextHolder] = message.useMessage()
+
+  useEffect(() => {
+    try { window.localStorage.setItem(WORKSPACE_SIDEBAR_KEY, String(sidebarExpanded)) }
+    catch { /* The navigation can still be expanded for this session. */ }
+  }, [sidebarExpanded])
 
   async function applyLicenseStatus(status: LicenseStatus, knownEngine?: EngineStatus): Promise<void> {
     setLicense(status)
@@ -302,6 +357,19 @@ export default function App() {
       return second.updatedAt.localeCompare(first.updatedAt)
     })
   }, [profiles, query, selectedGroup, selectedStatus, sortMode, favoritesOnly, locale])
+
+  useEffect(() => {
+    setProfilePage(1)
+  }, [query, selectedGroup, selectedStatus, sortMode, favoritesOnly])
+
+  useEffect(() => {
+    const lastPage = Math.max(1, Math.ceil(visibleProfiles.length / profilePageSize))
+    setProfilePage(page => Math.min(page, lastPage))
+  }, [visibleProfiles.length, profilePageSize])
+
+  const detailsProfile = detailsId === undefined
+    ? visibleProfiles[0]
+    : profiles.find(profile => profile.id === detailsId)
 
   const groupOptions = useMemo(() => {
     const counts = new Map<string, number>()
@@ -767,185 +835,174 @@ export default function App() {
     }
   }
 
+  function profileLaunchButton(profile: BrowserProfileView) {
+    const running = ['starting', 'running', 'stopping', 'orphaned'].includes(profile.status)
+    const label = profile.status === 'orphaned' ? t('结束遗留') : running ? t('关闭') : t('打开')
+    return (
+      <Button
+        className="workspace-launch-button"
+        size="small"
+        type={running ? 'default' : 'primary'}
+        danger={running}
+        title={label}
+        loading={busyIds.has(profile.id) || profile.status === 'starting' || profile.status === 'stopping'}
+        disabled={!running && !canLaunchProfile(profile)}
+        icon={running ? <PoweroffOutlined /> : <GlobalOutlined />}
+        onClick={() => void withBusy(profile.id, async () => {
+          const next = running
+            ? await window.browserApi.profiles.close(profile.id)
+            : await launchWithGeoConflictConfirmation(profile)
+          if (next) upsert(next)
+        })}
+      >
+        {label}
+      </Button>
+    )
+  }
+
   const columns: TableColumnsType<BrowserProfileView> = [
     {
-      title: t("环境"),
+      title: t('环境'),
       dataIndex: 'name',
-      width: 250,
       sorter: profileTableSorters.environment,
       render: (_value, profile) => (
-        <div className="profile-name-cell">
-          <span className="profile-dot" style={{ background: profile.color }} />
+        <div className="profile-name-cell workspace-profile-name">
+          <span className="profile-avatar" style={{ color: profile.color, background: `${profile.color}16` }}><GlobalOutlined /></span>
+          <button
+            type="button"
+            className="workspace-profile-link"
+            title={profile.name}
+            aria-controls={detailsProfile?.id === profile.id ? 'environment-details' : undefined}
+            onClick={() => setDetailsId(profile.id)}
+          >
+            <span className="profile-serial">{String(profile.serialNumber).padStart(2, '0')}</span>
+            <strong>{profile.name}</strong>
+          </button>
           <Button
             type="text"
             size="small"
-            className={`favorite-button${profile.favorite ? ' active' : ''}`}
-            aria-label={profile.favorite ? t("取消收藏") : t("收藏环境")}
+            className={`workspace-favorite${profile.favorite ? ' active' : ''}`}
+            aria-label={profile.favorite ? t('取消收藏') : t('收藏环境')}
+            aria-pressed={profile.favorite}
             icon={profile.favorite ? <StarFilled /> : <StarOutlined />}
             onClick={() => void toggleFavorite(profile)}
           />
-          <div>
-            <Typography.Text strong>#{profile.serialNumber} · {profile.name}</Typography.Text>
-            {profile.note && <Typography.Text type="secondary" className="profile-subtitle">{profile.note}</Typography.Text>}
-          </div>
         </div>
       )
     },
     {
-      title: t("分组 / 标签"),
-      key: 'classification',
-      width: 190,
-      sorter: profileTableSorters.classification,
-      render: (_value, profile) => (
-        <div className="profile-tags">
-          <Tag icon={<FolderOutlined />}>{profile.group || t("未分组")}</Tag>
-          {profile.tags.slice(0, 2).map((tag) => <Tag key={tag}>{tag}</Tag>)}
-          {profile.tags.length > 2 && <Tooltip title={profile.tags.slice(2).join('、')}><Tag>+{profile.tags.length - 2}</Tag></Tooltip>}
-        </div>
-      )
-    },
-    {
-      title: t("状态"),
+      title: t('状态'),
       dataIndex: 'status',
-      width: 100,
+      width: '15%',
       sorter: profileTableSorters.status,
       render: (_value, profile) => statusTag(profile)
     },
     {
-      title: t("代理"),
+      title: t('出口地区'),
       dataIndex: 'proxy',
-      width: 220,
+      width: '24%',
       sorter: profileTableSorters.proxy,
-      render: (_value, profile) => (
-        <div className="proxy-cell">
-          <div>{profile.proxy.protocol === 'direct'
-            ? <Typography.Text type="secondary">{t("本地网络")}</Typography.Text>
-            : <><Tag>{profile.proxy.protocol.toUpperCase()}</Tag>{profile.proxy.host}:{profile.proxy.port}</>}</div>
-          {proxyCheckTag(profile)}
-          {profile.proxyLibraryId && <Tag>{t("代理库")}</Tag>}
-        </div>
-      )
+      render: (_value, profile) => profile.proxy.protocol === 'direct'
+        ? <span className="workspace-proxy-direct">{t('本地网络')}</span>
+        : proxyCheckTag(profile, true)
     },
     {
-      title: t("指纹"),
-      dataIndex: 'fingerprint',
-      width: 230,
-      sorter: profileTableSorters.fingerprint,
-      render: (_value, profile) => (
-        <div className="fingerprint-cell">
-          <span>{profile.fingerprint.platform === 'windows' ? 'Windows' : 'macOS'}</span>
-          <span>{profile.fingerprint.screenWidth}×{profile.fingerprint.screenHeight}</span>
-          <span>{effectiveNetworkIdentity(profile.fingerprint, profile.proxyCheck).timezone}</span>
-          <span>{profile.kernelVersion
-            ? <>{t("浏览器内核")}{profile.kernelVersion}{kernelRequiresPro(profile.kernelVersion) && <Tag color="gold">Pro</Tag>}</>
-            : t("内核自动")}</span>
-          <span className={`webrtc-badge ${profile.fingerprint.webrtcPolicy}`}>
-            {profile.fingerprint.webrtcPolicy === 'proxy_only' ? t("WebRTC 防泄漏") : profile.fingerprint.webrtcPolicy === 'public_only' ? t("WebRTC 公网") : t("WebRTC 默认")}
-          </span>
-        </div>
-      )
-    },
-    {
-      title: t("指纹种子"),
-      dataIndex: ['fingerprint', 'seed'],
-      width: 125,
-      sorter: profileTableSorters.seed,
-      render: (seed: number) => <code className="seed-code">{seed}</code>
-    },
-    {
-      title: t("操作"),
+      title: t('操作'),
       key: 'actions',
-      width: 170,
-      fixed: 'right',
-      render: (_value, profile) => {
-        const running = ['starting', 'running', 'stopping', 'orphaned'].includes(profile.status)
-        return (
-          <Space>
-            <Button
-              type={running ? 'default' : 'primary'}
-              danger={running}
-              loading={busyIds.has(profile.id) || profile.status === 'starting' || profile.status === 'stopping'}
-              disabled={!running && !canLaunchProfile(profile)}
-              icon={running ? <PoweroffOutlined /> : <GlobalOutlined />}
-              onClick={() => void withBusy(profile.id, async () => {
-                const next = running
-                  ? await window.browserApi.profiles.close(profile.id)
-                  : await launchWithGeoConflictConfirmation(profile)
-                if (next) upsert(next)
-              })}
-            >
-              {profile.status === 'orphaned' ? t("结束遗留") : running ? t("关闭") : t("打开")}
-            </Button>
-            <Dropdown menu={profileMenu(profile)} trigger={['click']}>
-              <Button type="text" icon={<MoreOutlined />} />
-            </Dropdown>
-          </Space>
-        )
-      }
+      width: 112,
+      render: (_value, profile) => (
+        <div className="workspace-row-actions">
+          {profileLaunchButton(profile)}
+          <Dropdown menu={profileMenu(profile)} trigger={['click']}>
+            <Button type="text" size="small" aria-label={t('更多操作')} icon={<MoreOutlined />} />
+          </Dropdown>
+        </div>
+      )
     }
   ]
 
+  const displayAnnouncement = localizedAnnouncement(announcementStatus?.announcement)
   const runningCount = profiles.filter((profile) => profile.status === 'running' || profile.status === 'orphaned').length
 
   return (
-    <Layout className="app-shell">
+    <Layout className="app-shell environment-app">
       {contextHolder}
-      <Sider width={224} className="sidebar">
-        <div className="brand">
-          <div className="brand-mark">P</div>
-          <div><strong>Prism</strong><span>Browser</span></div>
+      <Sider width={202} collapsedWidth={64} collapsed={!sidebarExpanded} trigger={null} collapsible className="sidebar workspace-sidebar">
+        <div className="workspace-sidebar-heading">
+          <div className="brand">
+            <div className="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M7 25V7h9c7 0 11 4 9 10-1 4-5 6-10 6h-3v-6h4c3 0 4-1 4-3s-1-3-4-3h-3v14Z" fill="currentColor" /></svg></div>
+            <div><strong>Prism</strong><span>Browser</span></div>
+          </div>
+          <Tooltip title={sidebarExpanded ? t('收起侧栏') : t('展开侧栏')} placement="right">
+            <Button
+              type="text"
+              size="small"
+              className="workspace-sidebar-toggle"
+              aria-label={sidebarExpanded ? t('收起侧栏') : t('展开侧栏')}
+              aria-expanded={sidebarExpanded}
+              icon={sidebarExpanded ? <MenuFoldOutlined /> : <MenuUnfoldOutlined />}
+              onClick={() => setSidebarExpanded(expanded => !expanded)}
+            />
+          </Tooltip>
         </div>
         <div className="sidebar-section-label">{t("工作空间")}</div>
-        <div className="nav-item active"><AppstoreOutlined /><span>{t("浏览器环境")}</span><b>{profiles.length}</b></div>
-        <button className="nav-item sidebar-action" onClick={() => setRecycleBinOpen(true)}>
+        <div className="nav-item active" aria-current="page" title={t("浏览器环境")}><AppstoreOutlined /><span>{t("浏览器环境")}</span><b>{profiles.length}</b></div>
+        <button className="nav-item sidebar-action" aria-label={t("环境回收站")} title={t("环境回收站")} onClick={() => setRecycleBinOpen(true)}>
           <RestOutlined /><span>{t("环境回收站")}</span>
         </button>
-        <button className="nav-item sidebar-action" onClick={() => setProxyLibraryMode('library')}>
+        <button className="nav-item sidebar-action" aria-label={t("代理管理")} title={t("代理管理")} onClick={() => setProxyLibraryMode('library')}>
           <ApiOutlined /><span>{t("代理管理")}</span>
         </button>
         <div className="sidebar-section-label secondary">{t("工具与自动化")}</div>
-        <button className="nav-item sidebar-action" onClick={() => setExtensionManagerOpen(true)}>
+        <button className="nav-item sidebar-action" aria-label={t("浏览器扩展")} title={t("浏览器扩展")} onClick={() => setExtensionManagerOpen(true)}>
           <AppstoreAddOutlined /><span>{t("浏览器扩展")}</span><b>{extensions.length || ''}</b>
         </button>
-        <button className="nav-item sidebar-action" onClick={() => setUpdateModalOpen(true)}>
+        <button className="nav-item sidebar-action" aria-label={t("应用更新")} title={t("应用更新")} onClick={() => setUpdateModalOpen(true)}>
           <DownloadOutlined /><span>{t("应用更新")}</span><b>{announcementStatus?.state === 'available' ? '1' : ''}</b>
         </button>
-        <button className="nav-item sidebar-action" onClick={() => setAutomationOpen(true)}>
+        <button className="nav-item sidebar-action" aria-label={t("自动化 API")} title={t("自动化 API")} onClick={() => setAutomationOpen(true)}>
           <ApiOutlined /><span>{t("自动化 API")}</span><b>{automationStatus?.state === 'running' ? 'ON' : ''}</b>
         </button>
-        <button className="nav-item sidebar-action" onClick={() => setSchedulerOpen(true)}>
+        <button className="nav-item sidebar-action" aria-label={t("计划任务")} title={t("计划任务")} onClick={() => setSchedulerOpen(true)}>
           <ClockCircleOutlined /><span>{t("计划任务")}</span><b>{scheduledTasks.filter((task) => task.enabled).length || ''}</b>
         </button>
-        <button className="nav-item sidebar-action" onClick={() => setMcpOpen(true)}>
+        <button className="nav-item sidebar-action" aria-label={t("本地 AI · MCP")} title={t("本地 AI · MCP")} onClick={() => setMcpOpen(true)}>
           <RobotOutlined /><span>{t("本地 AI · MCP")}</span><b>{mcpStatus?.state === 'running' ? 'ON' : ''}</b>
         </button>
         <div className="sidebar-spacer" />
-        <button className="community-card" onClick={openPlanModal}>
+        <button className="community-card" onClick={openPlanModal} aria-label={t("查看授权")} title={t("查看授权")}>
           <span className="community-icon"><CrownOutlined /></span>
           <span>
             <strong>{license?.plan === 'pro' ? 'Prism Pro' : 'Community'}</strong>
-            <small>{license?.plan === 'pro' ? t("已绑定当前设备") : `${t("免费")} · ${t("开源版本")} · ${t("本地优先")}`}</small>
+            <small>{license?.plan === 'pro' ? t("已绑定当前设备") : `${t("免费")} · ${t("本地优先")}`}</small>
           </span>
           <span className="community-action">{license?.plan === 'pro' ? t("查看授权") : t("了解 Pro")}</span>
         </button>
-        <button className="engine-card" onClick={() => setKernelManagerOpen(true)}>
+        <button className="engine-card" onClick={() => setKernelManagerOpen(true)} aria-label={t("管理内核")} title={t("管理内核")}>
           <span className={`engine-indicator ${engine?.fingerprintKernel ? 'ready' : ''}`} />
-          <span><strong>{engine?.fingerprintKernel ? t("指纹内核已连接") : t("配置浏览器内核")}</strong><small>{mt(engine?.label ?? t("正在检查…"))}</small></span>
+          <span className="workspace-engine-copy"><strong>{engine?.fingerprintKernel ? t("指纹内核已连接") : t("配置浏览器内核")}</strong><small>{mt(engine?.label ?? t("正在检查…"))}</small></span>
           <SettingOutlined />
         </button>
         <div className="version">Prism Browser · v{updateStatus?.currentVersion ?? '0.2.0-beta.1'}</div>
       </Sider>
 
       <Layout>
-        <Content className="content">
+        <Content className="content environment-content">
           <header className="page-header">
             <div>
-              <span className="page-kicker">{t("工作空间")}</span>
-              <Typography.Title level={2}>{t("浏览器环境")}</Typography.Title>
-              <Typography.Text type="secondary">{t("每个环境的数据、指纹和网络设置彼此独立。")}</Typography.Text>
+              <Typography.Title level={2}>{t("浏览器环境")}<span className="heading-count">{profiles.length}</span></Typography.Title>
             </div>
-            <Space wrap className="header-actions">
+            <Space className="header-actions" wrap>
               <LanguageSelector />
+              <Tooltip title={colorMode === 'light' ? t("切换到暗色模式") : t("切换到亮色模式")}>
+                <Button
+                  className="theme-toggle"
+                  type="text"
+                  aria-label={colorMode === 'light' ? t("切换到暗色模式") : t("切换到亮色模式")}
+                  icon={colorMode === 'light' ? <MoonOutlined /> : <SunOutlined />}
+                  onClick={() => onColorModeChange(colorMode === 'light' ? 'dark' : 'light')}
+                />
+              </Tooltip>
               <Button className={`plan-pill ${license?.plan === 'pro' ? 'active' : ''}`} icon={<CrownOutlined />} onClick={openPlanModal}>
                 {license?.plan === 'pro' ? `Prism Pro · ${t("已激活")}` : `Community · ${t("免费")}`}
               </Button>
@@ -979,16 +1036,16 @@ export default function App() {
             </Space>
           </header>
 
-          {announcementStatus?.state === 'available' && announcementStatus.announcement && (
+          {announcementStatus?.state === 'available' && displayAnnouncement && (
             <Alert
               className="engine-alert"
-              type={announcementStatus.announcement.severity === 'critical' ? 'error' : announcementStatus.announcement.severity}
+              type={displayAnnouncement.severity === 'critical' ? 'error' : displayAnnouncement.severity}
               showIcon
               closable
-              title={announcementStatus.announcement.title}
-              description={announcementStatus.announcement.body}
-              action={announcementStatus.announcement.action
-                ? <Button onClick={() => void window.browserApi.announcements.openAction()}>{announcementStatus.announcement.action.label}</Button>
+              title={displayAnnouncement.title}
+              description={displayAnnouncement.body}
+              action={displayAnnouncement.action
+                ? <Button onClick={() => void window.browserApi.announcements.openAction()}>{displayAnnouncement.action.label}</Button>
                 : undefined}
             />
           )}
@@ -1039,109 +1096,145 @@ export default function App() {
             />
           )}
 
-          <section className="summary-row">
-            <div className="summary-card"><span>{t("全部环境")}</span><strong>{profiles.length}</strong></div>
-            <div className="summary-card"><span>{t("运行中")}</span><strong className="running-number">{runningCount}</strong></div>
-            <div className="summary-card engine-summary">
-              <span>{t("浏览器内核")}</span>
-              <strong>{mt(engine?.label ?? t("正在检查"))}</strong>
-              {engine?.fingerprintKernel && <CheckCircleFilled />}
-            </div>
+          <section className="workspace-overview" aria-label={t("工作空间概览")}>
+            <span><i className="status-dot running" />{t("运行中")}<strong>{runningCount}</strong></span>
+            <span><i className="status-dot" />{t("已关闭")}<strong>{profiles.filter(profile => profile.status === 'closed').length}</strong></span>
+            <span className="overview-divider" />
+            <button onClick={() => setKernelManagerOpen(true)}><SafetyCertificateOutlined /><span>{mt(engine?.label ?? t("正在检查"))}</span><SettingOutlined /></button>
             <Tooltip title={storage ? t("环境 {0} · 缓存 {1} · 回收站 {2} · 内核 {3} · 扩展 {4}", formatBytes(storage.profilesBytes), formatBytes(storage.cacheBytes), formatBytes(storage.recycleBytes), formatBytes(storage.kernelsBytes), formatBytes(storage.extensionsBytes)) : t("统计本地存储")}>
-              <button className="summary-card storage-summary" onClick={() => void refreshStorageOverview()}>
-                <span>{t("本地数据")}</span>
-                <strong>{storage ? formatBytes(storage.totalBytes) : t("统计中")}</strong>
-                <ReloadOutlined spin={storageLoading} />
-              </button>
+              <button className="overview-storage" onClick={() => void refreshStorageOverview()}><DatabaseOutlined />{storage ? formatBytes(storage.totalBytes) : t("统计中")}<ReloadOutlined spin={storageLoading} /></button>
             </Tooltip>
           </section>
 
-          <section className="profiles-panel">
-            <div className="table-toolbar">
-              <div className="table-title-actions">
-                <Typography.Title level={4}>{t("全部环境")}</Typography.Title>
-                {selectedIds.length > 0 && (
-                  <Space>
-                    <Typography.Text type="secondary">{t("已选择 {0} 项", selectedIds.length)}</Typography.Text>
-                    <Button
+          <section
+            className="profiles-panel environment-workspace"
+            data-details={detailsProfile ? detailsId === undefined ? 'automatic' : 'explicit' : undefined}
+            aria-label={t('浏览器环境')}
+          >
+            <div className="environment-layout">
+              <div className="environment-list">
+                <div className="table-toolbar">
+                  {selectedIds.length > 0 && (
+                    <Space className="workspace-batch-actions" wrap size={6}>
+                      <Typography.Text type="secondary">{t("已选择 {0} 项", selectedIds.length)}</Typography.Text>
+                      <Button
+                        size="small"
+                        icon={<GlobalOutlined />}
+                        loading={batchBusy}
+                        disabled={!selectedIds.some((id) => {
+                          const profile = profiles.find((item) => item.id === id)
+                          return profile && canLaunchProfile(profile)
+                        })}
+                        onClick={() => void runBatch('launch')}
+                      >{t("批量打开")}</Button>
+                      <Button size="small" icon={<PoweroffOutlined />} loading={batchBusy} onClick={() => void runBatch('close')}>{t("批量关闭")}</Button>
+                      <Button size="small" icon={<ApiOutlined />} loading={batchBusy} onClick={() => void runProxyChecks(selectedIds)}>{t("检测代理")}</Button>
+                      <Button size="small" disabled={batchBusy} onClick={() => setProxyLibraryMode('bind')}>{t("批量换绑代理")}</Button>
+                      <Button size="small" icon={<TagsOutlined />} disabled={batchBusy} onClick={() => setBatchClassificationOpen(true)}>{t("分组/标签")}</Button>
+                      <Button size="small" danger icon={<DeleteOutlined />} disabled={batchBusy} onClick={confirmBatchRemove}>{t("移入回收站")}</Button>
+                    </Space>
+                  )}
+                  <Space className="workspace-filters" wrap size={6}>
+                    <Button size="small" aria-pressed={favoritesOnly} type={favoritesOnly ? 'primary' : 'default'} icon={favoritesOnly ? <StarFilled /> : <StarOutlined />} onClick={() => setFavoritesOnly((value) => !value)}>{t("收藏")}</Button>
+                    <Select
                       size="small"
-                      icon={<GlobalOutlined />}
-                      loading={batchBusy}
-                      disabled={!selectedIds.some((id) => {
-                        const profile = profiles.find((item) => item.id === id)
-                        return profile && canLaunchProfile(profile)
-                      })}
-                      onClick={() => void runBatch('launch')}
-                    >{t("批量打开")}</Button>
-                    <Button size="small" icon={<PoweroffOutlined />} loading={batchBusy} onClick={() => void runBatch('close')}>{t("批量关闭")}</Button>
-                    <Button size="small" icon={<ApiOutlined />} loading={batchBusy} onClick={() => void runProxyChecks(selectedIds)}>{t("检测代理")}</Button>
-                    <Button size="small" disabled={batchBusy} onClick={() => setProxyLibraryMode('bind')}>{t("批量换绑代理")}</Button>
-                    <Button size="small" icon={<TagsOutlined />} disabled={batchBusy} onClick={() => setBatchClassificationOpen(true)}>{t("分组/标签")}</Button>
-                    <Button size="small" danger icon={<DeleteOutlined />} disabled={batchBusy} onClick={confirmBatchRemove}>{t("移入回收站")}</Button>
+                      value={selectedGroup}
+                      options={groupOptions}
+                      onChange={setSelectedGroup}
+                      className="group-filter" aria-label={t("分组")}
+                    />
+                    <Select
+                      size="small"
+                      value={selectedStatus}
+                      onChange={setSelectedStatus}
+                      className="status-filter" aria-label={t("状态")}
+                      options={[
+                        { value: '__all__', label: t("全部状态") },
+                        { value: 'closed', label: t("已关闭") },
+                        { value: 'running', label: t("运行中") },
+                        { value: 'attention', label: t("需要处理") }
+                      ]}
+                    />
+                    <Select
+                      size="small"
+                      value={sortMode}
+                      onChange={setSortMode}
+                      className="sort-filter" aria-label={t("最近修改")}
+                      options={[
+                        { value: 'updated', label: t("最近修改") },
+                        { value: 'recent', label: t("最近打开") },
+                        { value: 'name', label: t("名称排序") },
+                        { value: 'created', label: t("最近创建") }
+                      ]}
+                    />
+                    <Input
+                      size="small"
+                      allowClear
+                      prefix={<SearchOutlined />}
+                      placeholder={t("搜索环境、标签或代理…")}
+                      value={query}
+                      onChange={(event) => setQuery(event.target.value)}
+                      className="search-input"
+                    />
                   </Space>
-                )}
+                </div>
+                <div className="environment-table-region">
+                  <Spin spinning={loading}>
+                    <Table
+                      rowKey="id"
+                      size="small"
+                      tableLayout="fixed"
+                      rowClassName={profile => profile.id === detailsProfile?.id ? 'workspace-details-selected' : ''}
+                      columns={columns}
+                      dataSource={visibleProfiles}
+                      rowSelection={{
+                        columnWidth: 36,
+                        selectedRowKeys: selectedIds,
+                        preserveSelectedRowKeys: true,
+                        onChange: (keys) => setSelectedIds(keys.map(String))
+                      }}
+                      pagination={{
+                        current: profilePage,
+                        pageSize: profilePageSize,
+                        pageSizeOptions: PROFILE_PAGE_SIZES,
+                        showSizeChanger: true,
+                        showQuickJumper: true,
+                        showTotal: total => t("共 {0} 个环境", total),
+                        onChange: (page, size) => {
+                          if (size === profilePageSize) {
+                            setProfilePage(page)
+                            return
+                          }
+                          setProfilePageSize(size)
+                          setProfilePage(1)
+                          try {
+                            window.localStorage.setItem(PROFILE_PAGE_SIZE_KEY, String(size))
+                          } catch { /* The choice still applies for this session. */ }
+                        }
+                      }}
+                      locale={{
+                        emptyText: (
+                          <Empty description={t("还没有浏览器环境")}>
+                            <Button type="primary" icon={<PlusOutlined />} onClick={() => openEditor()}>{t("创建第一个环境")}</Button>
+                          </Empty>
+                        )
+                      }}
+                    />
+                  </Spin>
+                </div>
               </div>
-              <Space>
-                <Button type={favoritesOnly ? 'primary' : 'default'} icon={favoritesOnly ? <StarFilled /> : <StarOutlined />} onClick={() => setFavoritesOnly((value) => !value)}>{t("收藏")}</Button>
-                <Select
-                  value={selectedGroup}
-                  options={groupOptions}
-                  onChange={setSelectedGroup}
-                  className="group-filter"
+              {detailsProfile && (
+                <EnvironmentDetails
+                  profile={detailsProfile}
+                  status={statusTag(detailsProfile)}
+                  proxyCheck={proxyCheckTag(detailsProfile)}
+                  proxyLibrary={Boolean(detailsProfile.proxyLibraryId)}
+                  launchAction={profileLaunchButton(detailsProfile)}
+                  onClose={() => setDetailsId(null)}
+                  onEdit={() => openEditor(detailsProfile)}
                 />
-                <Select
-                  value={selectedStatus}
-                  onChange={setSelectedStatus}
-                  className="status-filter"
-                  options={[
-                    { value: '__all__', label: t("全部状态") },
-                    { value: 'closed', label: t("已关闭") },
-                    { value: 'running', label: t("运行中") },
-                    { value: 'attention', label: t("需要处理") }
-                  ]}
-                />
-                <Select
-                  value={sortMode}
-                  onChange={setSortMode}
-                  className="sort-filter"
-                  options={[
-                    { value: 'updated', label: t("最近修改") },
-                    { value: 'recent', label: t("最近打开") },
-                    { value: 'name', label: t("名称排序") },
-                    { value: 'created', label: t("最近创建") }
-                  ]}
-                />
-                <Input
-                  allowClear
-                  prefix={<SearchOutlined />}
-                  placeholder={t("搜索环境、标签或代理…")}
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  className="search-input"
-                />
-              </Space>
+              )}
             </div>
-            <Spin spinning={loading}>
-              <Table
-                rowKey="id"
-                columns={columns}
-                dataSource={visibleProfiles}
-                rowSelection={{
-                  selectedRowKeys: selectedIds,
-                  preserveSelectedRowKeys: true,
-                  onChange: (keys) => setSelectedIds(keys.map(String))
-                }}
-                pagination={profiles.length > 12 ? { pageSize: 12 } : false}
-                scroll={{ x: 1240 }}
-                locale={{
-                  emptyText: (
-                    <Empty description={t("还没有浏览器环境")}>
-                      <Button type="primary" icon={<PlusOutlined />} onClick={() => openEditor()}>{t("创建第一个环境")}</Button>
-                    </Empty>
-                  )
-                }}
-              />
-            </Spin>
           </section>
         </Content>
       </Layout>
@@ -1234,6 +1327,7 @@ export default function App() {
         onRestored={upsert}
       />
       <ExtensionManagerModal
+        profiles={profiles}
         open={extensionManagerOpen}
         extensions={extensions}
         onClose={() => setExtensionManagerOpen(false)}

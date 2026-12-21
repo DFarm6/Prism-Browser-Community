@@ -66,6 +66,12 @@ export function t(source: string, ...values: unknown[]): string {
 const quoteMarks: Partial<Record<UiLocale, [string, string]>> = {
   'zh-TW': ['「', '」'], ja: ['「', '」'], fr: ['« ', ' »'], ru: ['«', '»'], uk: ['«', '»']
 }
+/** Original publisher text is the fallback when no suitable translation exists. */
+export function localizedText<T>(localizations: Record<string, T> | undefined): T | undefined {
+  if (locale === 'zh-CN') return undefined
+  return localizations?.[locale] ?? (locale === 'zh-TW' ? undefined : localizations?.en)
+}
+
 /** Quotes a user-supplied name the way this locale's catalog does. */
 export function quote(value: string): string {
   const [open, close] = quoteMarks[locale] ?? ['“', '”']

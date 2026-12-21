@@ -97,7 +97,7 @@ Prism'in motor yönetiminden yerel derlemeyi içe aktarın: macOS'ta `Chromium.a
 
 Herkese açık issue'larda etkinleştirme kodu, proxy parolası, çerez, cüzdan bilgisi, özel anahtar veya kişisel veri içeren tanılama dosyaları paylaşmayın. Hassas bilgileri kaldırarak asgari yeniden üretme adımlarını, sürümü, platformu ve etkiyi belirtin. Parmak izi test puanındaki değişim mutlaka güvenlik açığı değildir; site, test zamanı, motor sürümü ve başarısız alanları ekleyin.
 
-Prism Browser Community'ye ait kod [MIT Lisansı](LICENSE) ile sunulur. Chromium, Electron ve diğer bileşenler kendi lisanslarına tabidir. Chromium dağıtımlarında gerekli `LICENSE`, `LICENSES` ve bildirimler korunmalıdır. Kod lisansı Prism adı, logosu veya simgeleri için otomatik marka hakkı vermez.
+Bu güncellemedeki özgün değişiklikler [MITNC-1.0](README.md#license-and-third-party-components) kapsamında sunulur. Daha önce MIT ile yayımlanan kod [MIT lisansı](LICENSE) kapsamında kalır. Chromium, Electron ve diğer bileşenler kendi lisanslarına tabidir. Chromium dağıtımlarında gerekli `LICENSE`, `LICENSES` ve bildirimler korunmalıdır. Kod lisansı Prism adı, logosu veya simgeleri için otomatik marka hakkı vermez.
 
 Projeyi yalnızca yasal ve izinli tarayıcı yalıtımı, otomasyon testleri, gizlilik araştırması ve hesap yönetimi için, hedef sitelerin koşullarına ve yerel yasalara uyarak kullanın.
 

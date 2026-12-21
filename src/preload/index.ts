@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { BrowserApi, BrowserProfileView, ProfileBatchClassification, ProfileDraft, ProfileLaunchOptions } from '../shared/types'
+import type { BrowserApi, BrowserProfileView, ExtensionDownloadNetwork, ProfileBatchClassification, ProfileDraft, ProfileLaunchOptions } from '../shared/types'
 
 const api: BrowserApi = {
   uiLanguage: {
@@ -147,6 +147,7 @@ const api: BrowserApi = {
   extensions: {
     list: () => ipcRenderer.invoke('extensions:list'),
     importDirectory: () => ipcRenderer.invoke('extensions:import-directory'),
+    importWebStore: (url: string, network: ExtensionDownloadNetwork) => ipcRenderer.invoke('extensions:import-web-store', url, network),
     openSourceFolder: (id: string) => ipcRenderer.invoke('extensions:open-source-folder', id),
     setGlobalEnabled: (id: string, enabled: boolean) => ipcRenderer.invoke('extensions:set-global-enabled', id, enabled),
     remove: (id: string) => ipcRenderer.invoke('extensions:remove', id)

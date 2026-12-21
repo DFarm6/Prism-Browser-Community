@@ -12,13 +12,13 @@ Prism Browser is a local fingerprint-browser profile manager built on a customiz
 
 Browser profiles, cookies, proxy credentials, and browsing history remain on the user's device by default. The Community edition is free to use and does not limit the number of local profiles.
 
+License for this update · [MITNC-1.0](#license-and-third-party-components)
+
 ## Source Code Maintenance Notice
 
-This repository will remain publicly available for learning, review, and community builds. Starting with Prism Browser `v0.3.17`, product features, fixes, and later source-code changes will no longer be routinely synchronized to this repository. As the desktop app, fingerprint kernels, cross-platform packaging, Pro features, and multiple release branches have grown, maintaining separate public and product code lines has created a substantial development and testing burden.
+This public source snapshot selectively brings over Community improvements from the 0.4.0 desktop release. The profile list has compact rows, a details pane, saved page sizes, a collapsible sidebar, and matching light and dark themes. On Windows, the desktop menu bar is hidden. Extension management also supports verified imports from the Chrome Web Store, and public update announcements can use publisher-provided translations.
 
-As a specific exception, this update ports the general localization support from 0.3.19 and translates the existing public interface. It does not include private Pro runtimes, licensing services, new Pro features, or private release configuration. This does not resume ongoing synchronization of product source code.
-
-The existing source code, commit history, and historical releases will remain available. For future features, fixes, and installers, please refer to the [official website](https://prismbrowser.app/) and this repository's [Releases](../../releases) page.
+The repository remains available for learning, review, and community builds. The [official website](https://prismbrowser.app/) and [Releases](../../releases) provide the packaged desktop product.
 
 ## Interface Languages
 
@@ -206,7 +206,9 @@ A score change on a third-party fingerprint-testing site is not necessarily a se
 
 ## License and Third-party Components
 
-Code owned by Prism Browser Community is released under the MIT License. Chromium, ungoogled-chromium, fingerprint-chromium, Electron, React, Ant Design, Vite, TypeScript, Vitest, proxy-chain, undici, zod, and other third-party components remain subject to their respective open-source licenses.
+The new Prism-authored changes in this source sync are made available under **MITNC-1.0 (MIT + No Claude)**. The license reserves rights against Anthropic and the parties defined in its exclusion. MITNC-1.0 is a source-available license. [License terms](https://github.com/the-shop/mitnc/blob/c60939f0d38bcd3368c16680de33d2cf96adb87a/LICENSE) · [Open Source Definition §5](https://opensource.org/osd#5-no-discrimination-against-persons-or-groups)
+
+The project's existing [MIT license](LICENSE) continues to apply to code already issued under MIT through the [previous public snapshot](https://github.com/DFarm6/Prism-Browser-Community/tree/aac67c3690341e230fa01751b52af3d82e2ee0c6). Third-party components, including Chromium, ungoogled-chromium, fingerprint-chromium, Electron, React, Ant Design, Vite, TypeScript, Vitest, proxy-chain, undici, and zod, follow their respective licenses.
 
 Chromium builds and distributions must retain the `LICENSE`, `LICENSES`, and component notices required by Chromium's source tree and packaged artifacts. The Prism Browser name, logo, and icons are not automatically licensed as trademarks by the source-code license.
 

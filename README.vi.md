@@ -97,7 +97,7 @@ Trong trang quản lý bộ máy của Prism, nhập bản biên dịch cục b�
 
 Không đăng mã kích hoạt, mật khẩu proxy, cookie, thông tin ví, khóa riêng hay tệp chẩn đoán chứa dữ liệu cá nhân trong issue công khai. Cung cấp bước tái hiện tối thiểu, phiên bản, nền tảng và ảnh hưởng sau khi loại bỏ dữ liệu nhạy cảm. Thay đổi điểm kiểm tra dấu vân tay không nhất thiết là lỗ hổng; hãy nêu trang kiểm tra, thời gian, phiên bản bộ máy và các mục không đạt.
 
-Mã thuộc Prism Browser Community dùng [giấy phép MIT](LICENSE). Chromium, Electron và các thành phần bên thứ ba giữ giấy phép riêng. Khi phân phối Chromium, phải giữ các tệp `LICENSE`, `LICENSES` và thông báo bắt buộc. Giấy phép mã nguồn không tự động cấp quyền nhãn hiệu đối với tên, logo hoặc biểu tượng Prism.
+Các thay đổi nguyên bản trong bản cập nhật này được phát hành theo [MITNC-1.0](README.md#license-and-third-party-components). Mã đã phát hành theo MIT vẫn áp dụng [giấy phép MIT](LICENSE). Chromium, Electron và các thành phần bên thứ ba giữ giấy phép riêng. Khi phân phối Chromium, phải giữ các tệp `LICENSE`, `LICENSES` và thông báo bắt buộc. Giấy phép mã nguồn không tự động cấp quyền nhãn hiệu đối với tên, logo hoặc biểu tượng Prism.
 
 Chỉ sử dụng cho việc tách biệt trình duyệt, kiểm thử tự động, nghiên cứu quyền riêng tư và quản lý tài khoản hợp pháp, được cho phép; tuân thủ điều khoản của trang đích và luật địa phương.
 

@@ -12,13 +12,13 @@ Prism Browser 是一个基于定制 Chromium 的本地指纹浏览器环境管�
 
 浏览器环境、Cookie、代理凭据和浏览历史默认只保存在用户自己的设备上。Community 版本可以免费使用，不限制本地环境数量。
 
+本次同步许可 · [MITNC-1.0](#许可证与第三方组件)
+
 ## 项目维护说明
 
-本仓库将继续公开保留，供学习、审阅和社区自行构建使用。自 Prism Browser `v0.3.17` 起，产品版的新功能、修复及后续源码更新不再常规同步到本仓库。随着桌面应用、指纹内核、跨平台打包、Pro 功能和多条发布分支持续增长，同时维护公开版与产品版已经带来较高的开发和测试成本。
+本次公开源码同步纳入 0.4.0 中适用于 Community 的改进。环境列表改用紧凑行、右侧详情和可记忆的分页设置，侧栏支持展开和折叠，并统一了浅色和深色主题的提示配色。Windows 隐藏桌面菜单栏。扩展管理支持从 Chrome 应用商店校验导入，公开更新公告可以使用发布者提供的翻译。
 
-本次例外同步了 0.3.19 的通用多语言支持，并补充公开版原有界面的翻译；不包含 Pro 私有运行时、授权服务、新增 Pro 功能或私有发布配置。此同步不代表恢复产品版源码的持续同步。
-
-现有源码、提交历史和历史 Release 不会删除。后续功能、修复和安装包请以[官网](https://prismbrowser.app/)与本仓库 [Releases](../../releases) 页面发布的信息为准。
+本仓库供学习、审阅和社区构建使用。桌面安装包请从[官网](https://prismbrowser.app/)或 [Releases](../../releases) 获取。
 
 ## 界面语言
 
@@ -206,7 +206,9 @@ Pro 为单设备一年授权。一枚激活码同一时间绑定一台设备；�
 
 ## 许可证与第三方组件
 
-Prism Browser Community 自有代码以 MIT License 发布。Chromium、ungoogled-chromium、fingerprint-chromium、Electron、React、Ant Design、Vite、TypeScript、Vitest、proxy-chain、undici、zod 及其他第三方组件继续遵循各自的开源许可证。
+本次同步新增、由 Prism 项目持有版权的改动采用 **MITNC-1.0（MIT + No Claude）**。该许可向 Anthropic 及条款定义的相关方保留权利，属于源码可见许可。 [许可原文](https://github.com/the-shop/mitnc/blob/c60939f0d38bcd3368c16680de33d2cf96adb87a/LICENSE) · [开源定义第 5 条](https://opensource.org/osd#5-no-discrimination-against-persons-or-groups)
+
+截至[此前公开快照](https://github.com/DFarm6/Prism-Browser-Community/tree/aac67c3690341e230fa01751b52af3d82e2ee0c6)已按 MIT 发布的代码继续适用 [MIT 许可](LICENSE)。Chromium、ungoogled-chromium、fingerprint-chromium、Electron、React、Ant Design、Vite、TypeScript、Vitest、proxy-chain、undici、zod 等第三方组件适用各自的许可证。
 
 编译或分发 Chromium 时，必须同时保留 Chromium 源码和发行产物要求的 `LICENSE`、`LICENSES` 及组件通知。Prism Browser 的名称、标志和图标不因源码许可而自动授予商标使用权。
 

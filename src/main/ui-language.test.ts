@@ -13,6 +13,7 @@ vi.mock('electron', () => ({
       return mock.languages
     }
   },
+  BrowserWindow: { getAllWindows: () => [] },
   ipcMain: { handle: (name: string, callback: (...args: unknown[]) => unknown) => mock.handlers.set(name, callback) },
   Menu: { buildFromTemplate: (template: unknown) => template, setApplicationMenu: mock.menu },
   shell: { openExternal: vi.fn() }

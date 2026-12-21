@@ -50,7 +50,7 @@ function createWindow(): BrowserWindow {
     minHeight: 680,
     show: false,
     title: 'Prism Browser',
-    backgroundColor: '#f3f5f9',
+    backgroundColor: '#f2f0f8',
     webPreferences: {
       preload: join(import.meta.dirname, '../preload/index.cjs'),
       contextIsolation: true,
@@ -59,6 +59,7 @@ function createWindow(): BrowserWindow {
     }
   })
 
+  if (process.platform === 'win32') window.setMenuBarVisibility(false)
   window.once('ready-to-show', () => window.show())
   window.webContents.on('console-message', (event) => {
     if (event.level === 'error') logger?.error('Renderer console error', event.message)

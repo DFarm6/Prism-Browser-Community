@@ -97,7 +97,7 @@ Na gestão de motores do Prism, importe a compilação local: `Chromium.app` no 
 
 Não publique códigos de ativação, senhas de proxy, cookies, informações de carteiras, chaves privadas ou diagnósticos com dados pessoais em issues. Forneça passos mínimos para reprodução, versão, plataforma e impacto, removendo dados sensíveis. Mudanças em pontuações de testes de impressão digital não são necessariamente vulnerabilidades; informe site, data, versão do motor e campos que falharam.
 
-O código próprio do Prism Browser Community usa a [licença MIT](LICENSE). Chromium, Electron e outros componentes mantêm suas respectivas licenças. Distribuições Chromium devem preservar os arquivos `LICENSE`, `LICENSES` e avisos obrigatórios. A licença do código não concede automaticamente direitos de marca sobre o nome, logotipo ou ícones do Prism.
+As alterações originais desta atualização são distribuídas sob [MITNC-1.0](README.md#license-and-third-party-components). O código anteriormente publicado sob MIT continua sob a [licença MIT](LICENSE). Chromium, Electron e outros componentes mantêm suas respectivas licenças. Distribuições Chromium devem preservar os arquivos `LICENSE`, `LICENSES` e avisos obrigatórios. A licença do código não concede automaticamente direitos de marca sobre o nome, logotipo ou ícones do Prism.
 
 Use o projeto apenas para isolamento de navegadores, testes automatizados, pesquisa de privacidade e gestão de contas de forma legal e autorizada, respeitando os termos dos sites e as leis aplicáveis.
 

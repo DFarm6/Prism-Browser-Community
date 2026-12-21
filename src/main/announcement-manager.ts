@@ -5,6 +5,7 @@ import type { AnnouncementStatus, ProductAnnouncement } from '../shared/types'
 import type { Logger } from './app-logger'
 import { canonicalJson } from './license-crypto'
 import { activationUrl, validateConfig } from './license-manager'
+import { isUiLocale } from '../shared/i18n'
 
 interface AnnouncementPayload extends ProductAnnouncement {
   schemaVersion: 1
@@ -56,6 +57,15 @@ function validateSignedAnnouncement(value: unknown, publicKey: string): ProductA
   const signed = value as Partial<SignedAnnouncement>
   const payload = signed?.payload as Partial<AnnouncementPayload> | undefined
   const action = payload?.action
+  const translations = payload?.localizations
+  if (translations !== undefined && (!translations || typeof translations !== 'object' || Array.isArray(translations)
+    || Object.keys(translations).length > 13
+    || Object.entries(translations).some(([locale, text]) => !isUiLocale(locale) || !text
+      || typeof text.title !== 'string' || !text.title.length || text.title.length > 120
+      || typeof text.body !== 'string' || !text.body.length || text.body.length > 2000
+      || (text.actionLabel !== undefined && (typeof text.actionLabel !== 'string' || !text.actionLabel.length || text.actionLabel.length > 80))))) {
+    throw new Error('公告签名或字段无效')
+  }
   if (!payload || payload.schemaVersion !== 1 || payload.product !== 'prism-browser-announcement'
     || typeof payload.id !== 'string' || !/^[A-Za-z0-9._-]{1,80}$/.test(payload.id)
     || typeof payload.title !== 'string' || payload.title.length < 1 || payload.title.length > 120

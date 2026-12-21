@@ -1,4 +1,4 @@
-import { app, ipcMain, Menu, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu, shell } from 'electron'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { getLocale, isUiLocale, resolveLocale, setLocale, t } from '../shared/i18n'
@@ -28,6 +28,9 @@ function installMenu(): void {
     ] },
     { label: t('帮助'), submenu: [{ label: t('官网'), click: () => { void shell.openExternal('https://prismbrowser.app/') } }] }
   ]))
+  if (process.platform === 'win32') {
+    for (const window of BrowserWindow.getAllWindows()) window.setMenuBarVisibility(false)
+  }
 }
 
 /** UI preferences are separate from vault/profile fingerprint settings. */

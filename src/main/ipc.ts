@@ -1,8 +1,9 @@
 import { t } from '../shared/i18n'
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, net, shell } from 'electron'
 import { lstat, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { ProfileDraft, ProfileProxySelection } from '../shared/types'
+import { ProxyAgent, fetch as undiciFetch } from 'undici'
+import type { ExtensionDownloadNetwork, ProfileDraft, ProfileProxySelection } from '../shared/types'
 import type { KernelManager } from './kernel-manager'
 import { listBundledBrowsers, locateBrowser, locateBundledBrowser, normalizeBrowserSelection } from './browser-locator'
 import { mergeKernelCatalog } from './kernel-catalog'
@@ -15,6 +16,8 @@ import type { AppLogger } from './app-logger'
 import { parseProfileConfig, safeProfileFileName, serializeProfileConfig } from './profile-transfer'
 import { clearProfileCache, profileStorageInfo, storageOverview } from './profile-data'
 import type { ExtensionStore } from './extension-store'
+import { closeProxyBridge, openProxyBridge } from './proxy-bridge'
+import type { ChromeWebStoreFetcher } from './chrome-web-store'
 import type { CookieManager } from './cookie-manager'
 import { parseCookieFile, serializeCookieFile } from './cookie-file'
 import { parseBatchProfileCsv, serializeBatchProfileTemplate } from './profile-batch-csv'
@@ -30,6 +33,25 @@ import type { McpControlManager } from './mcp-control-manager'
 import type { AnnouncementManager } from './announcement-manager'
 
 export const PRO_PURCHASE_URL = 'https://pay.ldxp.cn/item/q23itv'
+
+function extensionDownloadNetwork(input: unknown): ExtensionDownloadNetwork {
+  if (!input || typeof input !== 'object') return { mode: 'direct' }
+  const value = input as Partial<ExtensionDownloadNetwork> & { profileId?: unknown }
+  if (value.mode === 'direct' || value.mode === 'system') return { mode: value.mode }
+  if (value.mode === 'profile' && typeof value.profileId === 'string' && /^[a-zA-Z0-9-]{1,100}$/.test(value.profileId)) {
+    return { mode: 'profile', profileId: value.profileId }
+  }
+  throw new Error('扩展下载网络选择无效')
+}
+
+function extensionDownloadFailure(error: unknown, networkLabel: string): Error {
+  const cause = error instanceof Error && error.cause instanceof Error ? error.cause : undefined
+  const detail = `${error instanceof Error ? error.message : String(error)} ${cause?.message ?? ''} ${(cause as NodeJS.ErrnoException | undefined)?.code ?? ''}`
+  if (/fetch failed|timeout|timed out|ECONN|ENETUNREACH|EHOSTUNREACH|EAI_AGAIN|ENOTFOUND|socket|connect|TLS|certificate|UND_ERR/i.test(detail)) {
+    return new Error(`无法通过${networkLabel}连接 Chrome 应用商店下载服务。请更换“下载网络”，或确认 clients2.google.com 和 clients2.googleusercontent.com 可以访问。`)
+  }
+  return error instanceof Error ? error : new Error(String(error))
+}
 
 interface IpcDependencies {
   profiles: ProfileStore
@@ -418,6 +440,35 @@ export function registerIpc({ profiles, settings, launcher, kernels, extensions,
     const result = owner ? await dialog.showOpenDialog(owner, options) : await dialog.showOpenDialog(options)
     if (result.canceled || !result.filePaths[0]) return null
     return extensions.importDirectory(result.filePaths[0])
+  })
+  ipcMain.handle('extensions:import-web-store', async (_event, url: string, input: unknown) => {
+    const network = extensionDownloadNetwork(input)
+    let networkLabel = '本机直连'
+    let localProxy: string | undefined
+    let dispatcher: ProxyAgent | undefined
+    let fetcher: ChromeWebStoreFetcher | undefined
+    try {
+      if (network.mode === 'system') {
+        networkLabel = '系统代理'
+        fetcher = ((request, init) => net.fetch(request.toString(), init as RequestInit) as unknown as ReturnType<ChromeWebStoreFetcher>) as ChromeWebStoreFetcher
+      } else if (network.mode === 'profile') {
+        const profile = profiles.get(network.profileId)
+        if (profile.proxy.protocol === 'direct') throw new Error(`环境 #${profile.serialNumber} 没有配置代理`)
+        networkLabel = `环境 #${profile.serialNumber} 的代理`
+        localProxy = await openProxyBridge(profile.proxy)
+        if (!localProxy) throw new Error(`环境 #${profile.serialNumber} 没有可用的代理配置`)
+        dispatcher = new ProxyAgent(localProxy)
+        fetcher = ((request, init) => undiciFetch(request, { ...init, dispatcher })) as ChromeWebStoreFetcher
+      }
+      const imported = await extensions.importWebStore(url, fetcher)
+      logger.info('Chrome 应用商店扩展下载完成', { extensionId: imported.id, network: network.mode, profileId: network.mode === 'profile' ? network.profileId : undefined })
+      return imported
+    } catch (error) {
+      throw extensionDownloadFailure(error, networkLabel)
+    } finally {
+      await dispatcher?.close().catch(() => undefined)
+      await closeProxyBridge(localProxy)
+    }
   })
   ipcMain.handle('extensions:open-source-folder', async (_event, id: string) => {
     const path = extensions.sourcePath(id)
