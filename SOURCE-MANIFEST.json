@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-21T07:35:42.229Z",
+  "generatedAt": "2026-12-21T08:09:27.074Z",
   "edition": "community-source",
   "files": [
     {
@@ -10,78 +10,83 @@
     },
     {
       "path": "LICENSE",
+      "size": 5186,
+      "sha256": "cdc2b2050da4ee139f57ed96172470e0644899393936da3043032fc300766137"
+    },
+    {
+      "path": "LICENSE-MIT",
       "size": 1083,
       "sha256": "c13aa27bd8d539b6c9d91867735e35a7f6b1326d3171e458de611647ebae102b"
     },
     {
       "path": "README.en.md",
-      "size": 13238,
-      "sha256": "171551101a9dbc3d6e0a912f39ddcefe40338951f10615b2b69cf94e728b9a05"
+      "size": 13162,
+      "sha256": "5bb9a3ad803d3dc82412fb23009ddb4ac645995507ce80a8b466a7c4f5f88417"
     },
     {
       "path": "README.es.md",
-      "size": 9352,
-      "sha256": "f86140a0368b7b076bbf1bbc589bb7fa99b7a1abe88c30c8e187a5896ea07c70"
+      "size": 9356,
+      "sha256": "e19052e9932e145012a1060c2dc8f847d8d0ea9785707a95891cddda90d8ae30"
     },
     {
       "path": "README.fr.md",
-      "size": 9918,
-      "sha256": "a33e31717dbbbdf9afcbf3c638b18f393250a1d417488302d5500b3b57f65922"
+      "size": 9922,
+      "sha256": "3d41e1db7a58803e02ef59e6651d35933126b01c520248a23510ca4434cc9eac"
     },
     {
       "path": "README.hi.md",
-      "size": 17995,
-      "sha256": "9e321709874995779e3b291b0b73b5006c4bf44355bf00bf28540298945395ba"
+      "size": 17999,
+      "sha256": "d3cee6f7d826575d2d0e009c067a18e62d29f4607e91b86cfaf8b0f3d540fff4"
     },
     {
       "path": "README.ja.md",
-      "size": 10907,
-      "sha256": "0cbcbc7ad157c74c8b1a6c4cf5401dcac509fbe1771a0195261c50110ea4b7a3"
+      "size": 10911,
+      "sha256": "8975496b8e07dc81847d599843f524961f3f4263f23d20ad7cf69126d5c0fdc0"
     },
     {
       "path": "README.md",
-      "size": 13238,
-      "sha256": "171551101a9dbc3d6e0a912f39ddcefe40338951f10615b2b69cf94e728b9a05"
+      "size": 13162,
+      "sha256": "5bb9a3ad803d3dc82412fb23009ddb4ac645995507ce80a8b466a7c4f5f88417"
     },
     {
       "path": "README.pt-BR.md",
-      "size": 9087,
-      "sha256": "e5ddb270584d593b5b1523aed5884d88e18df51c6b6c74af4a3c4cfa591487ee"
+      "size": 9091,
+      "sha256": "07a778a42c7c16292eddc73de793ccee69a9ffed16f22cb89df855ca39b2e1ea"
     },
     {
       "path": "README.ru.md",
-      "size": 13798,
-      "sha256": "cef0110dbd72c657b8b44af8375c07dd285e50b1287afa57709c7000b2e76948"
+      "size": 13802,
+      "sha256": "32019bce7598530881723186b03813364a2b99cba8324003656ea3219eefa70d"
     },
     {
       "path": "README.th.md",
-      "size": 17662,
-      "sha256": "fd45b2129040ffb27493fa923b9ba6f3105b5c1d39582894463fae70383c5dde"
+      "size": 17666,
+      "sha256": "b05ea673ebc3fe031923e110ef6a461d2528d322e9c29b5bb0b26b5c5d401e44"
     },
     {
       "path": "README.tr.md",
-      "size": 9065,
-      "sha256": "b641ac61cf26455a5807945c1cdc1e57412a337aca65d8be4b8dbfc57eedbc68"
+      "size": 9069,
+      "sha256": "f19357705555936f278d96f554db2254f21e6a8cc7de5650957b6f969371ce6a"
     },
     {
       "path": "README.uk.md",
-      "size": 13502,
-      "sha256": "e51ce19867053b73faab47d69cbcadca4c5670864a0becb7d8de1fc81331962a"
+      "size": 13506,
+      "sha256": "ee6698266ff19138765b1cc2bab7fd3590075ab3a250fa21715a6d3d125fd3b1"
     },
     {
       "path": "README.vi.md",
-      "size": 10294,
-      "sha256": "8939f18fec9bc98034d9eec4996b7ad157d81ce67527d2ad48318603b9d5effb"
+      "size": 10298,
+      "sha256": "4929ffedd4e2f9fd120678283031a4e0c8496946cffffbeda3cf6ffe7a10bca4"
     },
     {
       "path": "README.zh-CN.md",
-      "size": 11735,
-      "sha256": "704d7e4c148678464aaf77d9588df780d8e8cbd14571fa5c35d0f1a4f102c80b"
+      "size": 11659,
+      "sha256": "20dbd9c7c90032c3317cc727869969fc11eac1ffad7223787c338e07512619c9"
     },
     {
       "path": "README.zh-TW.md",
-      "size": 7754,
-      "sha256": "53978dddbbfbfa9e855c2192708956b25d1aefd03f75692ef6983d3f75d462fd"
+      "size": 7758,
+      "sha256": "1d8807e481673d153258ede1717c362f1247b57f57a05d9a07994cd38064f99b"
     },
     {
       "path": "build/entitlements.mac.inherit.plist",
@@ -185,13 +190,13 @@
     },
     {
       "path": "package-lock.json",
-      "size": 258355,
-      "sha256": "021174a094a5a01fe2de8fd2f41ccc7fefec0d6ac44838644f8b70fa2d3fee01"
+      "size": 258398,
+      "sha256": "215525c7b4df2a857062f7bd1ff3d691c9e66550dfbd7d03f6598008d8372d3f"
     },
     {
       "path": "package.json",
-      "size": 4744,
-      "sha256": "8333369870f96993259ffe078b0f0a1350b4714721c8033a073491e88ef76e05"
+      "size": 4763,
+      "sha256": "ba4514e29b2e96b8cdb1360a1d09f50f52655ec4c40c208eacb1628796bc3831"
     },
     {
       "path": "src/main/announcement-manager.test.ts",

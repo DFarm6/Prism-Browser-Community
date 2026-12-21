@@ -206,9 +206,9 @@ Pro 为单设备一年授权。一枚激活码同一时间绑定一台设备；�
 
 ## 许可证与第三方组件
 
-本次同步新增、由 Prism 项目持有版权的改动采用 **MITNC-1.0（MIT + No Claude）**。该许可向 Anthropic 及条款定义的相关方保留权利，属于源码可见许可。 [许可原文](https://github.com/the-shop/mitnc/blob/c60939f0d38bcd3368c16680de33d2cf96adb87a/LICENSE) · [开源定义第 5 条](https://opensource.org/osd#5-no-discrimination-against-persons-or-groups)
+本次同步新增、由 Prism 项目持有版权的改动采用 **MITNC-1.0（MIT + No Claude）**。该许可向 Anthropic 及条款定义的相关方保留权利，属于源码可见许可。 [许可原文](LICENSE) · [开源定义第 5 条](https://opensource.org/osd#5-no-discrimination-against-persons-or-groups)
 
-截至[此前公开快照](https://github.com/DFarm6/Prism-Browser-Community/tree/aac67c3690341e230fa01751b52af3d82e2ee0c6)已按 MIT 发布的代码继续适用 [MIT 许可](LICENSE)。Chromium、ungoogled-chromium、fingerprint-chromium、Electron、React、Ant Design、Vite、TypeScript、Vitest、proxy-chain、undici、zod 等第三方组件适用各自的许可证。
+截至[此前公开快照](https://github.com/DFarm6/Prism-Browser-Community/tree/aac67c3690341e230fa01751b52af3d82e2ee0c6)已按 MIT 发布的代码继续适用 [MIT 许可](LICENSE-MIT)。Chromium、ungoogled-chromium、fingerprint-chromium、Electron、React、Ant Design、Vite、TypeScript、Vitest、proxy-chain、undici、zod 等第三方组件适用各自的许可证。
 
 编译或分发 Chromium 时，必须同时保留 Chromium 源码和发行产物要求的 `LICENSE`、`LICENSES` 及组件通知。Prism Browser 的名称、标志和图标不因源码许可而自动授予商标使用权。
 

@@ -206,9 +206,9 @@ A score change on a third-party fingerprint-testing site is not necessarily a se
 
 ## License and Third-party Components
 
-The new Prism-authored changes in this source sync are made available under **MITNC-1.0 (MIT + No Claude)**. The license reserves rights against Anthropic and the parties defined in its exclusion. MITNC-1.0 is a source-available license. [License terms](https://github.com/the-shop/mitnc/blob/c60939f0d38bcd3368c16680de33d2cf96adb87a/LICENSE) · [Open Source Definition §5](https://opensource.org/osd#5-no-discrimination-against-persons-or-groups)
+The new Prism-authored changes in this source sync are made available under **MITNC-1.0 (MIT + No Claude)**. The license reserves rights against Anthropic and the parties defined in its exclusion. MITNC-1.0 is a source-available license. [License terms](LICENSE) · [Open Source Definition §5](https://opensource.org/osd#5-no-discrimination-against-persons-or-groups)
 
-The project's existing [MIT license](LICENSE) continues to apply to code already issued under MIT through the [previous public snapshot](https://github.com/DFarm6/Prism-Browser-Community/tree/aac67c3690341e230fa01751b52af3d82e2ee0c6). Third-party components, including Chromium, ungoogled-chromium, fingerprint-chromium, Electron, React, Ant Design, Vite, TypeScript, Vitest, proxy-chain, undici, and zod, follow their respective licenses.
+The project's existing [MIT license](LICENSE-MIT) continues to apply to code already issued under MIT through the [previous public snapshot](https://github.com/DFarm6/Prism-Browser-Community/tree/aac67c3690341e230fa01751b52af3d82e2ee0c6). Third-party components, including Chromium, ungoogled-chromium, fingerprint-chromium, Electron, React, Ant Design, Vite, TypeScript, Vitest, proxy-chain, undici, and zod, follow their respective licenses.
 
 Chromium builds and distributions must retain the `LICENSE`, `LICENSES`, and component notices required by Chromium's source tree and packaged artifacts. The Prism Browser name, logo, and icons are not automatically licensed as trademarks by the source-code license.
 

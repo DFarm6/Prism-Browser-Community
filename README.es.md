@@ -97,7 +97,7 @@ En la gestión de motores de Prism, importa la compilación local: selecciona `C
 
 No publiques códigos de activación, contraseñas de proxy, cookies, información de monederos, claves privadas ni diagnósticos con datos personales en los issues. Incluye pasos mínimos de reproducción, versión, plataforma e impacto, sin información sensible. Un cambio en la puntuación de una prueba de huellas no implica necesariamente una vulnerabilidad; indica sitio, fecha, versión del motor y campos que fallaron.
 
-Los cambios originales de esta actualización se publican bajo [MITNC-1.0](README.md#license-and-third-party-components). El código publicado previamente bajo MIT conserva su [licencia MIT](LICENSE). Chromium, Electron y otros componentes mantienen sus respectivas licencias. Las distribuciones de Chromium deben conservar los archivos `LICENSE`, `LICENSES` y avisos exigidos. La licencia del código no concede automáticamente derechos de marca sobre el nombre, logotipo o iconos de Prism.
+Los cambios originales de esta actualización se publican bajo [MITNC-1.0](README.md#license-and-third-party-components). El código publicado previamente bajo MIT conserva su [licencia MIT](LICENSE-MIT). Chromium, Electron y otros componentes mantienen sus respectivas licencias. Las distribuciones de Chromium deben conservar los archivos `LICENSE`, `LICENSES` y avisos exigidos. La licencia del código no concede automáticamente derechos de marca sobre el nombre, logotipo o iconos de Prism.
 
 Utiliza el proyecto únicamente para aislamiento de navegadores, pruebas automatizadas, investigación de privacidad y gestión de cuentas legales y autorizados, respetando los términos de los sitios y las leyes aplicables.
 

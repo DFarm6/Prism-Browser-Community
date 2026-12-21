@@ -116,7 +116,7 @@
       "artifactName": "${productName} ${version}.${ext}"
     }
   },
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "repository": {
     "type": "git",
     "url": "https://github.com/DFarm6/Prism-Browser-Community.git"

@@ -97,7 +97,7 @@ npm run dist:win
 
 請勿在公開 Issue 貼出啟用碼、代理密碼、Cookie、錢包資訊、私密金鑰或含個資的診斷資料。回報時提供去識別化的重現步驟、版本、平台與影響。指紋檢測分數變化不一定是安全漏洞；請附上測試網站、時間、核心版本及失敗欄位。
 
-本次更新新增、由 Prism 專案持有著作權的變更採用 [MITNC-1.0](README.md#license-and-third-party-components)。先前以 MIT 發布的程式碼繼續適用 [MIT 授權](LICENSE)。Chromium、Electron 及其他第三方元件仍適用各自授權；散佈 Chromium 時必須保留相關 `LICENSE`、`LICENSES` 與聲明。原始碼授權不自動授予 Prism 名稱、標誌與圖示的商標使用權。
+本次更新新增、由 Prism 專案持有著作權的變更採用 [MITNC-1.0](README.md#license-and-third-party-components)。先前以 MIT 發布的程式碼繼續適用 [MIT 授權](LICENSE-MIT)。Chromium、Electron 及其他第三方元件仍適用各自授權；散佈 Chromium 時必須保留相關 `LICENSE`、`LICENSES` 與聲明。原始碼授權不自動授予 Prism 名稱、標誌與圖示的商標使用權。
 
 僅限合法且經授權的瀏覽器隔離、自動化測試、隱私研究及帳號管理用途，並遵守目標網站條款與當地法律。
 
