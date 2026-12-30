@@ -16,7 +16,9 @@ License for this update · [MITNC-1.0](#license-and-third-party-components)
 
 ## Source Code Maintenance Notice
 
-This public source snapshot selectively brings over Community improvements from the 0.4.0 desktop release. The profile list has compact rows, a details pane, saved page sizes, a collapsible sidebar, and matching light and dark themes. On Windows, the desktop menu bar is hidden. Extension management also supports verified imports from the Chrome Web Store, and public update announcements can use publisher-provided translations.
+Community now includes the proxy language fix from [0.4.2](../../releases/tag/v0.4.2) ([#9](../../issues/9)). Automatic profiles use the proxy exit region to set both the browser language and `Accept-Language` across 257 countries and territories. Reopen an existing profile to apply the fix. Manual settings stay unchanged.
+
+An earlier sync brought over Community improvements from the 0.4.0 desktop release. The profile list has compact rows, a details pane, saved page sizes, a collapsible sidebar, and matching light and dark themes. On Windows, the desktop menu bar is hidden. Extension management also supports verified imports from the Chrome Web Store, and public update announcements can use publisher-provided translations.
 
 The repository remains available for learning, review, and community builds. The [official website](https://prismbrowser.app/) and [Releases](../../releases) provide the packaged desktop product.
 

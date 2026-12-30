@@ -1,3 +1,4 @@
+import { languageForRegion } from './region-languages'
 import type { FingerprintConfig, ProxyTestResult } from './types'
 
 export const GEOIP_CONFLICT_CONFIRMATION_PREFIX = '[PRISM_GEOIP_CONFLICT_CONFIRMATION_REQUIRED]'
@@ -16,35 +17,18 @@ export interface NetworkIdentity {
   source: 'manual' | 'proxy'
 }
 
-const COUNTRY_LOCALES: Record<string, { language: string; acceptLanguages: string }> = {
-  AU: { language: 'en-AU', acceptLanguages: 'en-AU,en' },
-  BR: { language: 'pt-BR', acceptLanguages: 'pt-BR,pt,en-US,en' },
-  CA: { language: 'en-CA', acceptLanguages: 'en-CA,en-US,en' },
-  CN: { language: 'zh-CN', acceptLanguages: 'zh-CN,zh,en-US,en' },
-  DE: { language: 'de-DE', acceptLanguages: 'de-DE,de,en-US,en' },
-  ES: { language: 'es-ES', acceptLanguages: 'es-ES,es,en-US,en' },
-  FR: { language: 'fr-FR', acceptLanguages: 'fr-FR,fr,en-US,en' },
-  GB: { language: 'en-GB', acceptLanguages: 'en-GB,en-US,en' },
-  HK: { language: 'zh-HK', acceptLanguages: 'zh-HK,zh-TW,zh,en-US,en' },
-  ID: { language: 'id-ID', acceptLanguages: 'id-ID,id,en-US,en' },
-  IN: { language: 'en-IN', acceptLanguages: 'en-IN,en' },
-  IT: { language: 'it-IT', acceptLanguages: 'it-IT,it,en-US,en' },
-  JP: { language: 'ja-JP', acceptLanguages: 'ja-JP,ja,en-US,en' },
-  KR: { language: 'ko-KR', acceptLanguages: 'ko-KR,ko,en-US,en' },
-  MX: { language: 'es-MX', acceptLanguages: 'es-MX,es,en-US,en' },
-  MY: { language: 'ms-MY', acceptLanguages: 'ms-MY,ms,en-US,en' },
-  NL: { language: 'nl-NL', acceptLanguages: 'nl-NL,nl,en-US,en' },
-  PH: { language: 'en-PH', acceptLanguages: 'en-PH,en-US,en' },
-  RU: { language: 'ru-RU', acceptLanguages: 'ru-RU,ru,en-US,en' },
-  SG: { language: 'en-SG', acceptLanguages: 'en-SG,en-US,en' },
-  TH: { language: 'th-TH', acceptLanguages: 'th-TH,th,en-US,en' },
-  TW: { language: 'zh-TW', acceptLanguages: 'zh-TW,zh,en-US,en' },
-  US: { language: 'en-US', acceptLanguages: 'en-US,en' },
-  VN: { language: 'vi-VN', acceptLanguages: 'vi-VN,vi,en-US,en' }
+export function localeForCountry(countryCode: string | undefined): { language: string; acceptLanguages: string } | undefined {
+  const language = languageForRegion(countryCode)
+  return language ? { language, acceptLanguages: acceptLanguagesForLanguage(language) } : undefined
 }
 
-export function localeForCountry(countryCode: string | undefined): { language: string; acceptLanguages: string } | undefined {
-  return countryCode ? COUNTRY_LOCALES[countryCode.toUpperCase()] : undefined
+/** Accept-Language for a language tag, in the same form used for proxy exits (e.g. "fr-FR,fr,en-US,en"). */
+export function acceptLanguagesForLanguage(language: string): string {
+  // Preserve the language order used by existing profiles.
+  if (language === 'zh-HK') return 'zh-HK,zh-TW,zh,en-US,en'
+  if (language === 'en-AU' || language === 'en-IN') return `${language},en`
+  const base = language.split('-')[0]
+  return [...new Set(base === 'en' ? [language, 'en-US', 'en'] : [language, base, 'en-US', 'en'])].join(',')
 }
 
 type CompleteProxyIdentity = ProxyTestResult & {
@@ -60,13 +44,41 @@ export function hasCompleteProxyIdentity(
   check: ProxyTestResult | undefined,
   options: NetworkIdentityOptions = {}
 ): check is CompleteProxyIdentity {
-  return Boolean(check?.ok
-    && (check.geoConfidence !== 'conflict' || options.allowGeoConflict)
-    && check.ip
-    && check.countryCode
-    && check.timezone
-    && check.latitude !== undefined
-    && check.longitude !== undefined)
+  if (!check?.ok || (check.geoConfidence === 'conflict' && !options.allowGeoConflict)
+    || !check.ip?.trim() || !languageForRegion(check.countryCode) || !check.timezone?.trim()
+    || !Number.isFinite(check.latitude) || Math.abs(check.latitude!) > 90
+    || !Number.isFinite(check.longitude) || Math.abs(check.longitude!) > 180) return false
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: check.timezone })
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function proxyIdentityError(check?: ProxyTestResult): string {
+  if (check?.countryCode && !languageForRegion(check.countryCode)) {
+    return '无法确定代理地区的语言，请重新检测或改用手动网络身份'
+  }
+  return '代理地理信息不完整，无法生成一致的时区、语言和地理位置；请重新检测或改用手动网络身份'
+}
+
+/** A partial result must never borrow individual fields from the host or saved profile. */
+export function proxyNetworkIdentity(
+  check?: ProxyTestResult,
+  options: NetworkIdentityOptions = {}
+): NetworkIdentity | undefined {
+  if (!hasCompleteProxyIdentity(check, options)) return undefined
+  const locale = localeForCountry(check.countryCode)
+  if (!locale) return undefined
+  return {
+    ...locale,
+    timezone: check.timezone,
+    latitude: check.latitude,
+    longitude: check.longitude,
+    accuracyMeters: check.accuracyMeters,
+    source: 'proxy'
+  }
 }
 
 export function effectiveNetworkIdentity(
@@ -74,22 +86,15 @@ export function effectiveNetworkIdentity(
   check?: ProxyTestResult,
   options: NetworkIdentityOptions = {}
 ): NetworkIdentity {
-  const fallback: NetworkIdentity = {
+  if (fingerprint.networkIdentityMode === 'proxy') {
+    const identity = proxyNetworkIdentity(check, options)
+    if (identity) return identity
+  }
+  return {
     language: fingerprint.language,
     acceptLanguages: fingerprint.acceptLanguages,
     timezone: fingerprint.timezone,
     source: 'manual'
-  }
-  if (fingerprint.networkIdentityMode !== 'proxy' || !hasCompleteProxyIdentity(check, options)) return fallback
-  const locale = localeForCountry(check.countryCode)
-  return {
-    language: locale?.language ?? fallback.language,
-    acceptLanguages: locale?.acceptLanguages ?? fallback.acceptLanguages,
-    timezone: check.timezone ?? fallback.timezone,
-    latitude: check.latitude,
-    longitude: check.longitude,
-    accuracyMeters: check.accuracyMeters,
-    source: 'proxy'
   }
 }
 

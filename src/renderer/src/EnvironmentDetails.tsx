@@ -2,7 +2,7 @@ import { ApiOutlined, ClockCircleOutlined, CloseOutlined, EditOutlined, GlobalOu
 import { Button, Tag } from 'antd'
 import type { ReactNode } from 'react'
 import { getLocale, t } from '../../shared/i18n'
-import { effectiveNetworkIdentity } from '../../shared/network-identity'
+import { proxyNetworkIdentity } from '../../shared/network-identity'
 import type { BrowserProfileView } from '../../shared/types'
 
 interface EnvironmentDetailsProps {
@@ -19,7 +19,9 @@ export function EnvironmentDetails({
   profile, status, proxyCheck, proxyLibrary, launchAction, onClose, onEdit
 }: EnvironmentDetailsProps) {
   const { fingerprint, proxy } = profile
-  const timezone = effectiveNetworkIdentity(fingerprint, profile.proxyCheck).timezone
+  const timezone = proxy.protocol !== 'direct' && fingerprint.networkIdentityMode === 'proxy'
+    ? proxyNetworkIdentity(profile.proxyCheck)?.timezone
+    : fingerprint.timezone
   const webrtc = fingerprint.webrtcPolicy === 'proxy_only' ? t('WebRTC 防泄漏')
     : fingerprint.webrtcPolicy === 'public_only' ? t('WebRTC 公网') : t('WebRTC 默认')
 

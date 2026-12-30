@@ -79,6 +79,12 @@
       "out/**/*",
       "package.json"
     ],
+    "extraResources": [
+      {
+        "from": "build/UNICODE-LICENSE.txt",
+        "to": "UNICODE-LICENSE.txt"
+      }
+    ],
     "mac": {
       "category": "public.app-category.productivity",
       "icon": "build/icon.icns",

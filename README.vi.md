@@ -16,6 +16,8 @@ Kho mã này tiếp tục được công khai để học tập, xem xét và t�
 
 Đây là một ngoại lệ: bản cập nhật này chuyển phần hỗ trợ đa ngôn ngữ dùng chung từ 0.3.19 sang mã công khai và dịch giao diện hiện có. Không bao gồm môi trường thực thi riêng của Pro, dịch vụ cấp phép, tính năng Pro mới hay cấu hình phát hành riêng. Việc đồng bộ liên tục mã nguồn sản phẩm không được khôi phục.
 
+Bản Community đã tích hợp bản sửa lỗi ngôn ngữ proxy từ phiên bản [0.4.2](../../releases/tag/v0.4.2) ([#9](../../issues/9)). Chế độ tự động đặt ngôn ngữ trình duyệt và `Accept-Language` theo khu vực của IP đầu ra proxy tại 257 quốc gia và vùng lãnh thổ. Chỉ cần mở lại hồ sơ hiện có. Các thiết lập thủ công được giữ nguyên.
+
 Mã hiện có, lịch sử commit và các bản phát hành cũ được giữ lại. Xem [trang chính thức](https://prismbrowser.app/) và [Releases](../../releases) để tải trình cài đặt, cập nhật tính năng và bản sửa lỗi.
 
 ## Ngôn ngữ

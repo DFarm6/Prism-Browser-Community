@@ -19,7 +19,7 @@ import {
   Tabs,
   Typography
 } from 'antd'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { defaultPlatform, defaultProfileDraft, randomSeed } from '../../shared/defaults'
 import { fingerprintVersionWarning } from '../../shared/fingerprint-consistency'
 import {
@@ -30,7 +30,7 @@ import {
   hardwareProfileSummary,
   refreshSeededGpuIdentity
 } from '../../shared/hardware-profiles'
-import { effectiveNetworkIdentity } from '../../shared/network-identity'
+import { proxyIdentityError, proxyNetworkIdentity } from '../../shared/network-identity'
 import type { BrowserExtension, BrowserProfileView, EngineStatus, HardwareProfileId, KernelRelease, ProfileDraft, ProfileProxySelection, ProxyLibraryEntry, ProxyTestResult } from '../../shared/types'
 import { kernelRequiresPro } from '../../shared/kernel-policy'
 
@@ -89,8 +89,6 @@ export function ProfileEditor({ open, profile, suggestedIndex, saving, extension
   const proxyPasswordStored = Form.useWatch(['proxy', 'passwordStored'], form) === true
   const webrtcPolicy = Form.useWatch(['fingerprint', 'webrtcPolicy'], form) ?? 'proxy_only'
   const fingerprintTimezone = Form.useWatch(['fingerprint', 'timezone'], form)
-  const fingerprintLanguage = Form.useWatch(['fingerprint', 'language'], form) ?? 'zh-CN'
-  const fingerprintAcceptLanguages = Form.useWatch(['fingerprint', 'acceptLanguages'], form) ?? 'zh-CN,zh,en-US,en'
   const networkIdentityMode = Form.useWatch(['fingerprint', 'networkIdentityMode'], form) ?? 'manual'
   const brandVersion = Form.useWatch(['fingerprint', 'brandVersion'], form) ?? ''
   const hardwareProfileId = Form.useWatch(['fingerprint', 'hardwareProfileId'], form) ?? 'legacy-custom'
@@ -104,7 +102,9 @@ export function ProfileEditor({ open, profile, suggestedIndex, saving, extension
   const [saveToLibrary, setSaveToLibrary] = useState(false)
   const [libraryError, setLibraryError] = useState(false)
   const [testingProxy, setTestingProxy] = useState(false)
-  const [proxyResult, setProxyResult] = useState<ProxyTestResult | null>(null)
+  // undefined reuses the saved check until the proxy changes. null invalidates it.
+  const [proxyResult, setProxyResult] = useState<ProxyTestResult | null>()
+  const proxyRevision = useRef(0)
   const pinnedKernel = kernels.find((kernel) => kernel.version === kernelVersion)
   const selectedEngine: EngineStatus | null = kernelVersion
     ? {
@@ -123,22 +123,44 @@ export function ProfileEditor({ open, profile, suggestedIndex, saving, extension
     gpuBucket: fingerprintGpuBucket
   })
   const hostPlatform = defaultPlatform()
-  const timezoneMismatch = Boolean(proxyResult?.timezone && fingerprintTimezone && proxyResult.timezone !== fingerprintTimezone)
-  const networkIdentity = effectiveNetworkIdentity({
-    ...form.getFieldValue('fingerprint'),
-    language: fingerprintLanguage,
-    acceptLanguages: fingerprintAcceptLanguages,
-    timezone: fingerprintTimezone,
-    networkIdentityMode
-  }, proxyResult?.ok ? proxyResult : profile?.proxyCheck)
+  const hasProxy = source === 'library' ? Boolean(savedId) : Boolean(proxyProtocol && proxyProtocol !== 'direct')
+  const followsProxy = hasProxy && networkIdentityMode === 'proxy'
+  const previewCheck = proxyResult === undefined ? profile?.proxyCheck : proxyResult ?? undefined
+  const identity = followsProxy ? proxyNetworkIdentity(previewCheck) : undefined
+  const timezoneMismatch = Boolean(!followsProxy && proxyResult?.timezone && fingerprintTimezone && proxyResult.timezone !== fingerprintTimezone)
+  // Only override the displayed value. Switching back to manual must restore the saved fields.
+  function previewValue(field: 'language' | 'timezone' | 'acceptLanguages') {
+    return followsProxy ? () => ({ value: identity?.[field] ?? '—' }) : undefined
+  }
+
+  const identityNotice = previewCheck?.geoConfidence === 'conflict'
+    ? <Alert type="warning" showIcon message={t("代理地理信息存在冲突")}
+        description={t("{0}。继续使用可能影响指纹一致性；启动时会再次检测，并由用户确认是否继续。", mt(previewCheck.geoConflict ?? "GeoIP 数据源存在冲突"))} />
+    : identity
+      ? <Alert type="success" showIcon message={t("代理网络身份已生成")}
+          description={`${identity.language} · ${identity.acceptLanguages} · ${identity.timezone}`} />
+      : previewCheck
+        ? <Alert type="warning" showIcon message={previewCheck.ok
+            ? mt(proxyIdentityError(previewCheck))
+            : t("连接失败：{0}", mt(previewCheck.error))} />
+        : <Alert type="info" showIcon message={t("语言、时区和地理位置将在启动时跟随代理")}
+            description={t("代理尚未检测，建议先确认出口 IP 和地区")} />
+
+  function invalidateProxy(): void {
+    proxyRevision.current++
+    setProxyResult(null)
+    setTestingProxy(false)
+  }
 
   useEffect(() => {
+    proxyRevision.current++
+    setTestingProxy(false)
     if (open) {
       form.setFieldsValue(editorValues(profile, suggestedIndex))
       setSource(profile?.proxyLibraryId ? 'library' : 'manual')
       setSavedId(profile?.proxyLibraryId ?? '')
       setSaveToLibrary(false)
-      setProxyResult(null)
+      setProxyResult(undefined)
       setLibraryError(false)
       let active = true
       void window.browserApi.proxyLibrary.list()
@@ -149,20 +171,23 @@ export function ProfileEditor({ open, profile, suggestedIndex, saving, extension
   }, [form, open, profile, suggestedIndex])
 
   async function testCurrentProxy(): Promise<void> {
+    const revision = ++proxyRevision.current
     try {
       if (source === 'manual' && proxyProtocol !== 'direct') await form.validateFields([['proxy', 'host'], ['proxy', 'port']])
+      if (revision !== proxyRevision.current) return
       setTestingProxy(true)
       setProxyResult(null)
       const result = source === 'library'
         ? await window.browserApi.proxyLibrary.probe(savedId)
         : await window.browserApi.proxy.test(form.getFieldValue('proxy'), profile?.id)
-      setProxyResult(result)
+      if (revision === proxyRevision.current) setProxyResult(result)
     } catch (error) {
+      if (revision !== proxyRevision.current) return
       if (!(error && typeof error === 'object' && 'errorFields' in error)) {
         setProxyResult({ ok: false, latencyMs: 0, error: error instanceof Error ? error.message : String(error) })
       }
     } finally {
-      setTestingProxy(false)
+      if (revision === proxyRevision.current) setTestingProxy(false)
     }
   }
 
@@ -285,7 +310,7 @@ export function ProfileEditor({ open, profile, suggestedIndex, saving, extension
   const proxy = (
     <div className="editor-section">
       <Form.Item label={t("代理来源")}>
-        <Select value={source} onChange={value => { setSource(value); setProxyResult(null) }}
+        <Select value={source} onChange={value => { setSource(value); invalidateProxy() }}
           options={[
             { value: 'manual', label: t("本地网络或手动配置") },
             { value: 'library', label: t("从代理库选择"), disabled: libraryError }
@@ -301,7 +326,7 @@ export function ProfileEditor({ open, profile, suggestedIndex, saving, extension
               value: entry.id,
               label: `${entry.name} · ${entry.proxy.host}:${entry.proxy.port}`
             }))}
-            onChange={value => { setSavedId(value); setProxyResult(null) }} />
+            onChange={value => { setSavedId(value); invalidateProxy() }} />
         </Form.Item>
       ) : <>
       <Form.Item name={['proxy', 'protocol']} label={t("代理方式")}>
@@ -349,7 +374,7 @@ export function ProfileEditor({ open, profile, suggestedIndex, saving, extension
                     />
                   </Form.Item>
                   {proxyPasswordStored && !proxyPassword && (
-                    <Button onClick={() => form.setFieldValue(['proxy', 'passwordStored'], false)}>{t("清除已保存")}</Button>
+                    <Button onClick={() => { form.setFieldValue(['proxy', 'passwordStored'], false); invalidateProxy() }}>{t("清除已保存")}</Button>
                   )}
                 </Space.Compact>
               </Form.Item>
@@ -385,11 +410,13 @@ export function ProfileEditor({ open, profile, suggestedIndex, saving, extension
           )}
           {proxyResult.timezone && (
             <div className="proxy-timezone-row">
-              <Typography.Text type={proxyResult.geoConfidence === 'conflict' || timezoneMismatch ? 'warning' : 'success'}>
+              {followsProxy && !identity
+                ? <Typography.Text type="secondary">{t("代理时区：{0}", proxyResult.timezone)}</Typography.Text>
+                : <Typography.Text type={proxyResult.geoConfidence === 'conflict' || timezoneMismatch ? 'warning' : 'success'}>
                 {t("代理时区：{0}", proxyResult.timezone)} · {proxyResult.geoConfidence === 'conflict'
                   ? t("GeoIP 数据源存在冲突")
                   : timezoneMismatch ? t("与指纹时区 {0} 不一致", fingerprintTimezone) : t("与指纹时区一致")}
-              </Typography.Text>
+              </Typography.Text>}
               {timezoneMismatch && proxyResult.geoConfidence !== 'conflict' && (
                 <Button size="small" onClick={() => form.setFieldValue(['fingerprint', 'timezone'], proxyResult.timezone)}>
                   {t("应用代理时区")}</Button>
@@ -401,16 +428,7 @@ export function ProfileEditor({ open, profile, suggestedIndex, saving, extension
               {t("城市级坐标：{0}, {1}", proxyResult.latitude.toFixed(3), proxyResult.longitude.toFixed(3))} · {t("精度约 {0} km", Math.round((proxyResult.accuracyMeters ?? 25000) / 1000))}
             </Typography.Text>
           )}
-          {networkIdentityMode === 'proxy' && (
-            <Alert
-              type={proxyResult.geoConfidence === 'conflict' ? 'warning' : 'success'}
-              showIcon
-              message={proxyResult.geoConfidence === 'conflict' ? t("代理地理信息存在冲突") : t("代理网络身份已生成")}
-              description={proxyResult.geoConfidence === 'conflict'
-                ? t("{0}。继续使用可能影响指纹一致性；启动时会再次检测，并由用户确认是否继续。", mt(proxyResult.geoConflict))
-                : `${networkIdentity.language} · ${networkIdentity.acceptLanguages} · ${networkIdentity.timezone}`}
-            />
-          )}
+          {followsProxy && identityNotice}
           {proxyResult.degraded && <Typography.Text type="warning">{mt(proxyResult.warning)}</Typography.Text>}
         </div>
       )}
@@ -433,7 +451,7 @@ export function ProfileEditor({ open, profile, suggestedIndex, saving, extension
           type="success"
           showIcon
           message={t("WebRTC 防泄漏已开启")}
-          description={proxyProtocol === 'direct'
+          description={!hasProxy
             ? t("不会枚举本地接口；未配置 UDP 代理时 WebRTC 将使用 TCP，部分实时音视频性能可能下降。")
             : t("WebRTC 仅使用代理支持的 UDP 或 TCP，不允许通过本地网络绕过代理。")}
         />
@@ -575,16 +593,10 @@ export function ProfileEditor({ open, profile, suggestedIndex, saving, extension
           </Form.Item>
         </Col>
       </Row>
-      {networkIdentityMode === 'proxy' && (
-        <Alert
-          type={proxyProtocol === 'direct' ? 'warning' : 'info'}
-          showIcon
-          message={proxyProtocol === 'direct' ? t("当前没有配置代理") : t("语言、时区和地理位置将在启动时跟随代理")}
-          description={proxyProtocol === 'direct'
-            ? t("直连环境继续使用下方手动值；配置代理后自动联动。")
-            : `${networkIdentity.language} · ${networkIdentity.acceptLanguages} · ${networkIdentity.timezone}`}
-        />
-      )}
+      {networkIdentityMode === 'proxy' && (hasProxy ? identityNotice : (
+        <Alert type="warning" showIcon message={t("当前没有配置代理")}
+          description={t("直连环境继续使用下方手动值；配置代理后自动联动。")} />
+      ))}
       <Row gutter={12}>
         <Col span={12}>
           <Form.Item name={['fingerprint', 'brand']} label={t("浏览器品牌")}>
@@ -625,18 +637,18 @@ export function ProfileEditor({ open, profile, suggestedIndex, saving, extension
       </Row>
       <Row gutter={12}>
         <Col span={12}>
-          <Form.Item name={['fingerprint', 'language']} label={t("界面语言")}>
-            <Input disabled={networkIdentityMode === 'proxy' && proxyProtocol !== 'direct'} placeholder="zh-CN" />
+          <Form.Item name={['fingerprint', 'language']} getValueProps={previewValue('language')} label={t("界面语言")}>
+            <Input disabled={followsProxy} placeholder="zh-CN" />
           </Form.Item>
         </Col>
         <Col span={12}>
-          <Form.Item name={['fingerprint', 'timezone']} label={t("时区")}>
-            <Input disabled={networkIdentityMode === 'proxy' && proxyProtocol !== 'direct'} placeholder="Asia/Shanghai" />
+          <Form.Item name={['fingerprint', 'timezone']} getValueProps={previewValue('timezone')} label={t("时区")}>
+            <Input disabled={followsProxy} placeholder="Asia/Shanghai" />
           </Form.Item>
         </Col>
       </Row>
-      <Form.Item name={['fingerprint', 'acceptLanguages']} label="Accept-Language">
-        <Input disabled={networkIdentityMode === 'proxy' && proxyProtocol !== 'direct'} placeholder="zh-CN,zh,en-US,en" />
+      <Form.Item name={['fingerprint', 'acceptLanguages']} getValueProps={previewValue('acceptLanguages')} label="Accept-Language">
+        <Input disabled={followsProxy} placeholder="zh-CN,zh,en-US,en" />
       </Form.Item>
       <Form.Item name={['fingerprint', 'disabledSpoofing']} label={t("关闭部分伪装")} extra={t("仅用于排障，正常情况下保持全不选。")}>
         <Checkbox.Group
@@ -670,7 +682,7 @@ export function ProfileEditor({ open, profile, suggestedIndex, saving, extension
         form={form}
         layout="vertical"
         requiredMark={false}
-        onValuesChange={(changed) => { if ('proxy' in changed) setProxyResult(null) }}
+        onValuesChange={(changed) => { if ('proxy' in changed) invalidateProxy() }}
       >
         <Tabs
           defaultActiveKey="general"

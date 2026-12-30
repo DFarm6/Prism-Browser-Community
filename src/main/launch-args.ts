@@ -2,7 +2,7 @@ import type { BrowserProfile, ProxyCheckSummary } from '../shared/types'
 import { effectiveDisabledSpoofing, effectiveFingerprintSeed } from '../shared/hardware-profiles'
 import { hardwareProfile } from '../shared/hardware-profiles'
 import { resolveFingerprintBrandVersion } from '../shared/fingerprint-consistency'
-import { effectiveNetworkIdentity } from '../shared/network-identity'
+import { effectiveNetworkIdentity, proxyIdentityError } from '../shared/network-identity'
 
 export interface LaunchArgumentOptions {
   userDataDir: string
@@ -41,9 +41,12 @@ export function buildLaunchArgs(profile: BrowserProfile, options: LaunchArgument
     fingerprintKernel: options.fingerprintKernel === true,
     version: options.engineVersion
   })
-  const networkIdentity = effectiveNetworkIdentity(fp, options.proxyIdentity, {
+  const networkIdentity = effectiveNetworkIdentity(fp, options.proxyUrl ? options.proxyIdentity : undefined, {
     allowGeoConflict: options.allowGeoConflict
   })
+  if (profile.proxy.protocol !== 'direct' && fp.networkIdentityMode === 'proxy' && networkIdentity.source !== 'proxy') {
+    throw new Error(proxyIdentityError(options.proxyIdentity))
+  }
   const args = [
     `--user-data-dir=${options.userDataDir}`,
     `--fingerprint=${seed}`,

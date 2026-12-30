@@ -16,7 +16,7 @@ import { safeErrorText } from './redaction'
 import { hardwareProfile, hardwareProfileSummary } from '../shared/hardware-profiles'
 import { hostHardwareSnapshot } from './host-hardware'
 import { classifyProxyFailure, testProxy } from './proxy-tester'
-import { GEOIP_CONFLICT_CONFIRMATION_PREFIX, hasCompleteProxyIdentity, proxyLaunchError } from '../shared/network-identity'
+import { GEOIP_CONFLICT_CONFIRMATION_PREFIX, hasCompleteProxyIdentity, proxyIdentityError, proxyLaunchError } from '../shared/network-identity'
 import { sameProxyIdentity } from './profile-secrets'
 import { BrowserControlSession, PipeCdpTransport } from './browser-control-session'
 import type { Readable, Writable } from 'node:stream'
@@ -673,11 +673,10 @@ export class BrowserLauncher {
         add('timezone', '时区一致性', 'pass', '代理地区与指纹时区未发现冲突')
       }
       if (profile.fingerprint.networkIdentityMode === 'proxy') {
-        const geoReady = Boolean(profile.proxyCheck.countryCode && profile.proxyCheck.timezone
-          && profile.proxyCheck.latitude !== undefined && profile.proxyCheck.longitude !== undefined)
+        const geoReady = hasCompleteProxyIdentity(profile.proxyCheck, { allowGeoConflict: true })
         add('geolocation', '地理身份', geoReady ? (geoConflict ? 'warning' : 'pass') : 'error', geoReady
           ? `${profile.proxyCheck.countryCode} · ${profile.proxyCheck.timezone} · 浏览器位置使用代理城市级坐标`
-          : profile.proxyCheck.geoConflict ?? '自动网络身份缺少国家、时区或坐标，请重新检测代理')
+          : profile.proxyCheck.geoConflict ?? proxyIdentityError(profile.proxyCheck))
       }
     }
     if (profile.proxy.protocol !== 'direct' && profile.fingerprint.webrtcPolicy !== 'proxy_only') {
@@ -767,7 +766,7 @@ export class BrowserLauncher {
       throw new Error(`${GEOIP_CONFLICT_CONFIRMATION_PREFIX} ${updated.proxyCheck.geoConflict ?? 'GeoIP 数据源对代理地区判断不一致'}；继续使用可能导致 IP 地区与时区、语言或地理位置不一致，影响指纹效果。是否仍要启动？`)
     }
     if (updated.fingerprint.networkIdentityMode === 'proxy' && !hasCompleteProxyIdentity(updated.proxyCheck, { allowGeoConflict })) {
-      throw new Error('代理地理信息不完整，无法生成一致的时区、语言和地理位置；请重新检测或改用手动网络身份')
+      throw new Error(proxyIdentityError(updated.proxyCheck))
     }
     if (updated.proxyCheck?.geoConfidence === 'conflict' && allowGeoConflict) {
       this.logger?.error('用户已确认在 GeoIP 数据源冲突下继续启动', {

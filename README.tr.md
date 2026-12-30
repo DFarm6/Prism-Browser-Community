@@ -16,6 +16,8 @@ Bu depo öğrenme, inceleme ve topluluk derlemeleri için açık kalacaktır. `v
 
 Bu güncelleme bir istisna olarak 0.3.19 sürümünün genel çoklu dil desteğini aktarır ve mevcut açık arayüzü çevirir. Pro'nun özel çalışma zamanı bileşenleri, lisanslama hizmetleri, yeni Pro özellikleri veya özel yayın ayarları dahil değildir. Ürün kaynak kodunun sürekli eşitlenmesi yeniden başlamamaktadır.
 
+Community sürümü [0.4.2](../../releases/tag/v0.4.2) ile gelen proxy dili düzeltmesini içerir ([#9](../../issues/9)). Otomatik mod, 257 ülke ve bölgede tarayıcı dilini ve `Accept-Language` başlığını proxy çıkış bölgesine göre ayarlar. Mevcut profili yeniden açmanız yeterlidir. Elle yapılan ayarlar korunur.
+
 Mevcut kod, commit geçmişi ve önceki sürümler korunur. Yeni özellikler, düzeltmeler ve kurulum dosyaları için [resmî siteye](https://prismbrowser.app/) ve [Releases](../../releases) sayfasına bakın.
 
 ## Diller

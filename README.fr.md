@@ -16,6 +16,8 @@ Ce dépôt restera public pour l’apprentissage, l’examen du code et les comp
 
 À titre exceptionnel, cette mise à jour reprend la localisation générale de la version 0.3.19 et traduit l’interface publique existante. Elle n’inclut ni les environnements d’exécution privés de Pro, ni les services de licence, ni les nouvelles fonctions Pro, ni la configuration privée de publication. Elle ne marque pas la reprise d’une synchronisation continue du code du produit.
 
+Community intègre le correctif de la version [0.4.2](../../releases/tag/v0.4.2) pour la langue associée au proxy ([#9](../../issues/9)). En mode automatique, la langue du navigateur et `Accept-Language` suivent la région de sortie du proxy dans 257 pays et territoires. Il suffit de rouvrir le profil. Les réglages manuels sont conservés.
+
 Le code existant, les commits et les anciennes versions sont conservés. Consultez le [site officiel](https://prismbrowser.app/) et les [Releases](../../releases) pour les nouveautés, corrections et programmes d’installation.
 
 ## Langues
